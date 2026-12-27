@@ -1,0 +1,4 @@
+web/index.html text eol=lf
+app/src/main/assets/www/index.html text eol=lf
+update.json text eol=lf
+ota/update.json text eol=lf

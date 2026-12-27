@@ -3,7 +3,6 @@ package com.sztu.schedule
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
@@ -53,8 +52,6 @@ import com.sztu.schedule.data.hwsys.SyncText
 import com.sztu.schedule.data.hwsys.claimSync
 import com.sztu.schedule.data.hwsys.releaseSync
 import com.sztu.schedule.data.hwsys.runUnified
-import com.sztu.schedule.duifene.DuifeneJsBridge
-import com.sztu.schedule.duifene.DuifeneRuntime
 import com.sztu.schedule.login.HwsysLoginActivity
 import com.sztu.schedule.login.LoginActivity
 import com.sztu.schedule.widget.ScheduleWidgetUpdater
@@ -70,29 +67,13 @@ import kotlin.coroutines.resume
 
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
+    private lateinit var academicPortal: AcademicPortal
     private lateinit var repo: ScheduleRepository
     private lateinit var attendance: AttendanceRepository
     private lateinit var bgStore: BackgroundStore
     private lateinit var progress: ProgressBar
     private lateinit var errorView: TextView
     private var syncing = false
-    private var pendingDuifeneStart = false
-    private val duifenePermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        if (!pendingDuifeneStart) return@registerForActivityResult
-        pendingDuifeneStart = false
-        DuifeneRuntime.get().startWatch()
-    }
-    private val duifeneListener: (String) -> Unit = { json ->
-        if (::webView.isInitialized) {
-            val quoted = JSONObject.quote(json)
-            webView.post {
-                webView.evaluateJavascript("window.onDuifeneState && window.onDuifeneState($quoted)", null)
-            }
-        }
-    }
-
     /**
      * 系统栏后面的实际容器。系统栏是透明的，切深浅色时必须同时改它的底色，
      * 否则深色外观会从栏后露出旧的浅色底（同时和栏图标撞色）。
@@ -110,8 +91,8 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val TAG = "MainActivity"
         /** 界面底色：与 web/src/styles/tokens.css 的 --page 保持一致（浅/深）。 */
-        const val PAGE_LIGHT = "#F2F1F5"
-        const val PAGE_DARK = "#171411"
+        const val PAGE_LIGHT = "#F4F7FC"
+        const val PAGE_DARK = "#101827"
     }
 
     private val loginLauncher = registerForActivityResult(
@@ -183,7 +164,7 @@ class MainActivity : ComponentActivity() {
             isIndeterminate = true
         }
         errorView = TextView(this).apply {
-            setTextColor(Color.parseColor("#626674"))
+            setTextColor(Color.parseColor("#586981"))
             textSize = 14f
             setPadding(48, 48, 48, 48)
             isVisible = false
@@ -293,6 +274,7 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 progress.isVisible = false
+                Log.i("SZTUFlow","ui ready")
                 pushState()
                 pushAttendance()
                 pushSystemTheme()
@@ -310,8 +292,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         webView.addJavascriptInterface(Bridge(), "ScheduleBridge")
-        webView.addJavascriptInterface(DuifeneJsBridge(this), "DuifeneBridge")
-        DuifeneRuntime.get().addListener(duifeneListener)
+        academicPortal = AcademicPortal(this, root, webView,
+            assets.open("read-academic.js").bufferedReader().use { it.readText() })
+        webView.addJavascriptInterface(academicPortal, "AcademicBridge")
 
         // https domain required for ES modules; served from android_asset/www via AssetLoader
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
@@ -320,6 +303,7 @@ class MainActivity : ComponentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (academicPortal.back()) return
                     if (!::webView.isInitialized) {
                         showExitConfirm()
                         return
@@ -425,16 +409,6 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
-    override fun onStart() {
-        super.onStart()
-        DuifeneRuntime.peek()?.setUiVisible(true)
-    }
-
-    override fun onStop() {
-        DuifeneRuntime.peek()?.setUiVisible(false)
-        super.onStop()
-    }
-
     override fun onResume() {
         super.onResume()
         // 本地重算今日上节/这节/下节（不强制联网）；避免小组件跨日卡住
@@ -442,7 +416,6 @@ class MainActivity : ComponentActivity() {
         if (::webView.isInitialized) {
             pushState()
             pushAttendance()
-            pushDuifene()
             pushOtaState()
             pushSystemTheme()
         }
@@ -450,38 +423,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        academicPortal.destroy()
         OtaUpdater.removeListener(otaListener)
-        DuifeneRuntime.peek()?.removeListener(duifeneListener)
         super.onDestroy()
-    }
-
-    internal fun beginDuifeneWatch() {
-        val needed = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            needed += android.Manifest.permission.POST_NOTIFICATIONS
-        }
-        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            needed += android.Manifest.permission.ACCESS_FINE_LOCATION
-        }
-        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            needed += android.Manifest.permission.ACCESS_COARSE_LOCATION
-        }
-        if (needed.isEmpty()) {
-            DuifeneRuntime.get().startWatch()
-        } else {
-            pendingDuifeneStart = true
-            duifenePermissionLauncher.launch(needed.toTypedArray())
-        }
-    }
-
-    private fun pushDuifene() {
-        if (!::webView.isInitialized) return
-        val json = JSONObject.quote(DuifeneRuntime.get().snapshotJson())
-        webView.post {
-            webView.evaluateJavascript("window.onDuifeneState && window.onDuifeneState($json)", null)
-        }
     }
 
     private fun pushOtaState() {
@@ -572,7 +516,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun jwxtReady(): Boolean = CookieJar.hasSessionId(repo.cookieFor(JwxtUrls.SCHEDULE))
+    private fun jwxtReady(): Boolean = CookieJar.hasSessionId(repo.cookieFor(JwxtUrls.SCHEDULE)) ||
+        repo.sessionState() == SessionState.SERVER_VERIFIED
 
     private fun jwxtDetail(): String = when (repo.sessionState()) {
         SessionState.SERVER_VERIFIED -> "会话已验证"
@@ -639,6 +584,8 @@ class MainActivity : ComponentActivity() {
      */
     private suspend fun runUnifiedSync(origin: SyncOrigin) {
         syncing = true
+        val started = android.os.SystemClock.elapsedRealtime()
+        Log.i("SZTUFlow","sync start origin=$origin")
         val report = runUnified(
             origin,
             SyncHooks(
@@ -650,12 +597,14 @@ class MainActivity : ComponentActivity() {
                 syncSchedule = { syncScheduleOnce() },
                 syncAttendance = { attendance.sync(repo.snapshot.value.term) },
                 onStage = { stage ->
+                    Log.i("SZTUFlow","sync stage=$stage")
                     syncStage = stage
                     pushState()
                     pushMessage(stage)
                 },
             )
         )
+        Log.i("SZTUFlow","sync complete schedule=${report.schedule.ok} attendance=${report.attendance.ok} cancelled=${report.schedule.cancelled || report.attendance.cancelled} elapsedMs=${android.os.SystemClock.elapsedRealtime()-started}")
         lastUnifiedMessage = report.message
         if (report.schedule.ok) lastSyncError = ""
         pushMessage(report.message)
@@ -680,6 +629,13 @@ class MainActivity : ComponentActivity() {
     inner class Bridge {
         @JavascriptInterface
         fun getState(): String = snapshotJson()
+
+        @JavascriptInterface
+        fun reportUi(event: String) {
+            if (event in setOf("today","schedule","attendance","grades","exams","grades_rendered","exams_rendered","js_error","js_rejection","query_error")) {
+                Log.i("SZTUFlow","ui $event")
+            }
+        }
 
         @JavascriptInterface
         fun login() {

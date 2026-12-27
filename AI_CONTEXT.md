@@ -4,11 +4,10 @@
 
 ## Identity
 
-- **Folder:** `D:\自研app\SZTU教务`
 - **App name (strings):** `SZTU教务` / widget same
 - **applicationId:** `com.sztu.schedule`
 - **namespace:** `com.sztu.schedule`
-- **versionName:** `2.3.2` (versionCode 70)
+- **versionName:** `2.4.7` (versionCode 84)
 - **Purpose:** Shenzhen Technology University (SZTU) academic schedule via **official SSO → jwxt HTML scrape**, local cache, HyperOS/MIUI home-screen widget, keep-alive for widget refresh.
 - **NOT this app:** Electron 考勤 (`SZTU考勤系统`), Flet 签到助手, 连点助手.
 
@@ -23,12 +22,14 @@
 ## Canonical URLs (do not invent alternatives)
 
 ```
+ENTRY:    https://jwxt.sztu.edu.cn/
+PORTAL:   https://jwxt.sztu.edu.cn/jsxsd/framework/xsMain.htmlx
 SSO:      https://auth.sztu.edu.cn/idp/authcenter/ActionAuthChain?entityId=jiaowu
 SCHEDULE: https://jwxt.sztu.edu.cn/jsxsd/xskb/xskb_list.do
 MAIN:     https://jwxt.sztu.edu.cn/jsxsd/framework/xsMain.jsp
 ```
 
-Login success heuristic (Softlipaa LoginActivity): URL on `jwxt.sztu.edu.cn` with path containing `jsxsd|xsMain|framework|xskb`, NOT `LoginToXk`, AND cookie header contains `JSESSIONID`. Strip `; wv` from WebView UA.
+通过教务根页面进入学校认证。保留校方返回的跳转参数，JwxtUrls.secureEntry 只对已知入口做 HTTPS 升级。登录后由实际课表或查询结果确认成功。
 
 ## Layout (important paths)
 
@@ -43,7 +44,6 @@ SZTU教务/
       ScheduleApp.kt               # 小组件闹钟 + 遗留考勤通知清理
       CropBackgroundActivity.kt    # 自有裁切页（主题跟随 AppearanceStore）
       OtaUpdater.kt
-      duifene/ 对分易会话、监听、前台服务（与出勤分开）
       data/  ScheduleRepository / ScheduleHtmlParser / ScheduleScraper / Models
              TeachingWeek / CookieJar / SecretStore / BackgroundStore
              BackgroundImageEndpoint / AppearanceStore
@@ -64,8 +64,7 @@ SZTU教务/
 ## Build
 
 ```bat
-set ANDROID_HOME=D:\MovedFromC\AppDataLocal\Android\Sdk
-cd /d D:\自研app\SZTU教务\web && npm run build && cd ..
+cd web && npm run build && cd ..
 gradlew.bat assembleDebug
 ```
 
@@ -79,37 +78,12 @@ APK: `app\build\outputs\apk\debug\app-debug.apk`
 2. Widget shows 上节/这节/下节. Refresh sources: user button, `MainActivity.onResume`, `ScheduleApp` start, **section-boundary AlarmManager** (`WidgetRefreshScheduler`), boot/time receivers. Do not remove the scheduler — `updatePeriodMillis=0` alone will freeze slots. Boundaries must include **all** `SectionTimes` starts/ends (esp. `1-3` → **11:00**) **plus today's course times**; old hard-coded list missed 11:00 and left Wednesday morning 单片机 stuck as「这节」until 11:40.
 3. Parser targets `#timetable` / `.kbcontent` (skip `.kbcontent1`); tooltip title supplies classroom.
 
-## 对分易（2.3.0 起重新作为独立模块）
+## 2.4 教务查询
 
-2026-11-11 用户授权新增独立「对分易」Tab，覆盖本节旧的“不得恢复”约束，**只针对这个模块**。
-出勤 Tab 仍是 ACM 教学辅助系统，不能改名、不能共用账号、记录或同步状态。首页不得放对分易卡片、按钮、红点或运行提示。
-
-- 参考实现：`bytehola/duifene_auto_sign` commit `ce1608e492949e34c2239a7d442dc4fde207dd9b`（README 声明 MIT；该提交没有独立 LICENSE 文件）。说明见 `third_party/duifene_auto_sign.NOTICE`。
-- 代码在 `com.sztu.schedule.duifene`。Kotlin 移植，不要再引入 Chaquopy、Python、pywebview 或在网页 JS 里直接请求对分易。
-- 发现链路只用当前学生的 `GetStudentInLogList` + `GetCheckIn`。不要把 `GetModelByInProgress` 接回监听。
-- 数字码保持字符串和前导零。二维码只接受 `https://www.duifene.com/G.aspx?OnlyId=2&e=` 加 48 位十六进制，不打开二维码里的链接。解码依赖 `com.google.zxing:core:3.5.3`。
-- 活动发现间隔默认 3–5 秒。只有缺数字码时才按 0.2 秒取材料；失败退避 0.4/0.8/1.6/2 秒。截止前 5 秒优先取码。不要把所有接口改成 0.2 秒轮询。
-- 定位签到只用用户授权后的设备位置。不要恢复上游的教室坐标随机偏移，取不到有效定位时不能报成功。
-- 凭证在 prefs `sztu_duifene`，经 `SecretStore` 封装，并已排除备份。保存密码必须由用户勾选。网页 Cookie 只留在内存。失败不能清除教务 Cookie 或 ACM Token。
-- 监听由用户开始，默认最长 120 分钟，前台服务类型 `dataSync`，有定位权限时同时带 `location`。通知渠道 `sztu_duifene_listen`，通知 id `2102`。不要复用旧渠道 `sztu_watch` / id `1001`。不要开机自启，不要静默复活。
-- `dataSync` 必须在 `Service.onTimeout` 里停止。这不是全天在线保证。
-- 还没有用真实账号对真实课程提交。离线测试通过不等于平台验证通过。
-
-## 2.1.0 曾整体移除对分易，旧清理仍然保留
-
-用户 2026-10-31 曾授权取消当时的考勤 Tab。下面这些清理针对 **2.0.x 的旧通知**，新模块不要复用它们的 id：
-
-- 已删除：`duifene/`（AttendanceCoordinator / DuifeneJsBridge / DuifeneRuntime / WatchForegroundService / WatchSession）、
-  `app/src/main/python/`（含 duifene_core / bridge / android_entry / attendance_* / headless_shim）、
-  `app/src/test/python/`、`web/src/components/AttendancePane.vue`、`web/src/lib/duifene.ts`、
-  `res/drawable/ic_stat_attendance.xml`、Chaquopy 插件与 pip 依赖、manifest 里的 `.duifene.WatchForegroundService`。
-- 已删除的权限（仅考勤使用，无小组件调用点）：`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`、
-  `WAKE_LOCK`、`POST_NOTIFICATIONS`、`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`。
-- **保留**：`SCHEDULE_EXACT_ALARM`、`RECEIVE_BOOT_COMPLETED`（小组件节次闹钟 / boot receiver）、
-  小组件接收器、FileProvider、`REQUEST_INSTALL_PACKAGES`（OTA）。
-- 升级兼容：`ScheduleApp.LegacyAttendanceCleanup` 在升级后首次进程启动时 `cancel(1001)` 并删除通知渠道
-  `sztu_watch`（一次性，prefs `sztu_cleanup`）。**不得为此新增任何后台服务。**
-- 不要读取/迁移 Electron 项目的 `duifenyi.ini`；备份规则里对它的 exclude 只是历史残留，无害。
+- AcademicPortal 仅在本地页面注册桥，校方页面使用独立 WebView。认证仅检查有无可见控件，不接触输入内容。
+- read-academic.js 在教务同源页面识别菜单、筛选表单和结果表。AcademicQuery.vue 负责显示和筛选。AcademicCache 通过 SecretStore 和 noBackupFilesDir 加密保存查询结果，不设时效。按学期读缓存，只有未命中、点击刷新或打开教务原页才联网。SZTUFlow 记录阶段、时间、行数和状态。
+- 对分易已移除。LegacyAttendanceCleanup 只清理历史通知、渠道和该模块独立偏好。
+- 公开仓库仅提供模拟数据测试。私人教务样本、验证记录与预览文件不随源码或 APK 发布。
 
 ## 课表周次与今日页（审查报告 J02）
 
@@ -128,19 +102,12 @@ APK: `app\build\outputs\apk\debug\app-debug.apk`
 - 时间字段缺失/不可解析（`parseHm` 返回 -1 或 `end <= start`）一律视为**时间待核对**：
   `courseMinutes()` 返回 null，`liveCourse`/`nextCourse`/`lastDoneCourse` 都不认，**不允许**把缺时间当成「已结束」。
 - 还有待核对课程时，主卡/列表说明写「已确认课程已结束」，不宣称「今日课程已结束」。
-- 空课表**只有一个**空态（主卡承担），不要再在下方重复一张大空卡；无课日也不把状态卡拉伸填满屏幕。
+- 今日课表区常驻。空课日显示下一次有明确周次的课程，未同步时提供登录按钮。
 
-## UI / 主题（FlClash 风格改造）
+## UI / 主题
 
-- **颜色只来自 `web/src/styles/tokens.css` 的语义令牌**（page / card / block / text / text-2 / primary /
-  primary-soft / primary-text / btn-bg / success / warn / danger …）。组件里不要再写裸色值或 `!important` 覆盖；
-  需要新颜色先在 tokens 里加语义变量。
-- 浅色卡 `#FFFCFE` / 深色卡 `#282420`；**主色蓝 `#087FFF` 只做装饰**，浅底上的小字用 `--primary-text #0A5FC4`，
-  实心主按钮用 `--btn-bg #0066CC`（白字对比度），深色用暖橙 `#FF9E45` + 深色字。
-- 主卡 32px 圆角、内卡 20px、手机 16px 边距 / 12px 间距、点击目标 ≥44px。
-- 主卡右侧约 1/4 是淡色波浪分区 + 花形徽章：八瓣轮廓由 8 个同色圆 + 中心圆**并集**得到（实心、不用透明花瓣），
-  `drop-shadow` 跟随轮廓（不能用圆形 `box-shadow`，否则像按钮）；外圈花瓣慢速自转，**中央书本图标是兄弟节点、不随花瓣旋转**。
-  徽章 `aria-hidden`，整卡不是按钮、不占焦点。
+- 配色与尺寸使用 web/src/styles/tokens.css。CampusArt.vue 绘制校园、云层、航线和纸飞机。
+- 主题过渡通过一层遮罩实现，避免课表逐格重绘。
 - **常驻装饰动效只在主卡**；课程卡不得一起呼吸。Dock 选中胶囊是独立平移层（180ms），Sheet 只做短入场位移。
 - `--deco-play` 控制装饰动画播放；`visibilitychange` 隐藏时暂停（不新增 JS 高频 timer），
   `prefers-reduced-motion` 下动画关闭。
@@ -223,27 +190,24 @@ APK: `app\build\outputs\apk\debug\app-debug.apk`
 - 官网没有学期起止接口。`term_util` 的 9/1、2/1、7/15 只是前端估计，界面必须标「待确认」，用户点「确认此范围」后才算已确认。未确认或结果不完整时，不能说「本学期暂无缺勤记录」。
 - 登录入口是 `https://acm.sztu.edu.cn/sso/ssologin?sclient_id=hwsys`，和教务 SSO 分开。远程登录 WebView 没有 `ScheduleBridge`。令牌只进 `SecretStore`（prefs `sztu_hwsys`），缓存按账号哈希 + 学期放在 `hwsys_attendance/`。这两处都排除备份。
 - 设置里的「登录与同步」一次只引导失效的那一边，然后同步课表和当前选定学期的出勤。关于页「检查更新」仍是 OTA，不并进这个按钮。
-- **还没有用真实账号走完登录和出勤列表。** 不要把离线测试或 401 写成已经打通。
+- 已在 2.4.5 的设备日志中看到真实出勤同步成功。离线测试不代表当前学校服务状态。
 - 2.2.1：出勤请求和令牌续期必须在 `Dispatchers.IO`。`lifecycleScope.launch` 仍在主线程，只负责登录页和界面。从出勤页同步时先走教学辅助系统，教务取消不能挡住已有的 ACM 会话。SSO 仍是 `https://acm.sztu.edu.cn/sso/ssologin?sclient_id=hwsys`，教务 `entityId=jiaowu` 不变。
 
-## 导航布局（2.2.0）
+## 导航布局（2.4）
 
-- 主 tab 是 **今日 / 课表 / 出勤 / 对分易**。设置仍由齿轮进入。首页状态条上的「去登录 / 重新同步」继续保持 `HOME_BANNER_ACTIONS = false`。手机 Dock 是上图标下短标签，胶囊按 4 列计算。
+- 主导航为今日、课表、出勤。设置由齿轮进入。选周栏位于课表下方，左右箭头和周数组合居中，返回本周按钮独立靠右。
 - 手机：浮动 Dock（图标 + 标签 + 独立滑动胶囊），快速连点以最后一次为准（不锁操作）。
 - 宽屏 ≥1000px：左侧栏（216px）+ 两栏内容；**两套导航不会同时在 DOM**（`isWide` 用 `matchMedia` 驱动 `v-if`）。
 - 非激活页 `.tab-pane-host` 必须同时有 `aria-hidden="true"` 与 `inert`（隐藏页不能仍被 Tab 聚焦）。
 - 宽屏 `today-scroll` 是 `align-content: start` + `grid-auto-rows: min-content`；右栏用 `.today-right` 自然流
-  （移动端 `display: contents`，宽屏才是独立一列），避免「标题被主卡行高推下去、留下大断层」。
+  （宽屏独立一列），避免「标题被主卡行高推下去、留下大断层」。
 - 课表 `.grid-outer` 只负责页面边距，`.grid-wrap` 是无 padding 的裁剪 viewport：
   padding 留在可裁剪层上会让相邻周的节次轴从两侧露出来。`measurePaneWidth()` 取 `clientWidth` 减 computed padding。
 
 ## Kotlin 单元测试入口（重要）
 
 - **不要**在中文路径下直接跑 `gradlew testDebugUnitTest`：Gradle 的 unit-test worker 会 `ClassNotFoundException`（同一 classpath 手动 `java -cp` 跑 JUnit 正常，属 Gradle + 非 ASCII 路径问题）。
-- 用 `tools\run-kotlin-tests.bat`：它把项目临时映射到 ASCII 盘符（T..Z）再跑测试，结束后自动卸载映射。当前基线：**127 项** Kotlin 测试全绿
-  （`DuifeneFixTest` 9 + `DuifeneCoreTest` 28 + `AttendanceLogicTest` 21 + `SyncFlowTest` 10 + `CookieJarTest` 19 + `ScheduleClockTest` 14 + `TeachingWeekTest` 9 +
-  `BackgroundImageEndpointTest` 8 + `SectionTimesTest` 4 + `ScheduleHtmlParserTest` 2 + `WeekContractTest` 2 +
-  `UnitTestSmokeTest` 1）。
+- 用 `tools\run-kotlin-tests.bat`：它把项目临时映射到 ASCII 盘符（T..Z）再跑测试，结束后自动卸载映射。2.4.7 本地基线为 106 个 Kotlin 测试，包含 5 个查询缓存用例。
 - `ScheduleClockTest.real_fixture_course_boundaries_0830_to_0955` 锁定真实课程边界：08:29 不算上课、08:30 算、
   09:54 还算、**09:55 整点不算**（`start <= now < end`）。
 - res XML 注释里**不能出现 `--`**（AAPT 会直接报错「注释中不允许出现字符串 "--"」）。
@@ -260,18 +224,11 @@ APK: `app\build\outputs\apk\debug\app-debug.apk`
   主卡 08:29–09:55 边界、UNKNOWN 周次与缺失时间的待核对语义、减少动画与后台暂停、全部设置页、宽屏对齐与裁剪。
 - 两者都**不是** Android 真机验证。
 
-## OTA 清单与产物一致性
+## OTA 发布
 
-- `ota/public/update.json` 必须与真正要发布的 APK 对齐：`versionCode` / `versionName` / `sizeBytes` /
-  `sha256`（小写）/ `assetName` / `localPath`。`ota/publish.ps1` 已自动写入这些字段。
-- `OtaUpdater` 在 `update.json` 带 `sizeBytes`/`sha256` 时会在下载后校验，不符则删除文件并拒绝调起安装；
-  字段缺失时行为与旧版一致。发布前务必确认 `sha256` 与 `apkUrl` 指向的**同一个**文件。
-- **2.1.0 本轮未做外网 OTA 发布**：`ota/public/update.json` 仍是 2.0.36 的历史记录，
-  发布前必须按新 APK 重写，否则「检查更新」会认为没有更新。
-
-## Local JDK 21 构建注意
-
-- Local Microsoft JDK 21 may fail Gradle with `Unable to establish loopback connection` / AF_UNIX `Invalid argument: connect` when using the default temporary path. Setting `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:\Users\Administrator\.codex\tmp` **for that build process only** works; no global environment change is needed.
+- 以 Release APK 的实际版本、包名、签名、大小和 SHA-256 为准。上传到对应 GitHub Release 后，下载复核，再同步根目录和 ota 目录下的 update.json。
+- 2.4.7 为非强制更新。旧的 ota/publish.ps1 使用调试产物的 metadata 和不同的发布顺序，不适用于此次 Release。
+- 查询缓存回归使用 tools/test-query-cache.py，详情动画回归使用 tools/test-detail-motion.py。
 
 ## Other
 

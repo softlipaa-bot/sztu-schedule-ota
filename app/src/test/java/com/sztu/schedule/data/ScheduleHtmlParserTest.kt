@@ -1,7 +1,9 @@
 package com.sztu.schedule.data
 
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,6 +19,44 @@ class ScheduleHtmlParserTest {
         val fallback = java.io.File("src/test/resources/fixtures/wed_mcu_cell.html")
         check(fallback.exists()) { "fixture missing: ${fallback.absolutePath}" }
         return fallback.readText(Charsets.UTF_8)
+    }
+
+    @Test
+    fun capture_finds_courses_in_child_document_after_an_empty_outer_table() {
+        val wrapper = """<table id="timetable"><tr><td>无课程</td></tr></table><iframe></iframe>"""
+        val capture = ScheduleScraper.inspectPage(JSONArray(listOf(wrapper, fixture())).toString())
+        assertEquals(2, capture.documentCount)
+        assertEquals("2026-2027-1", capture.snapshot?.term)
+        assertTrue(capture.snapshot!!.courses.any { it.name.contains("数据结构") })
+    }
+
+    @Test
+    fun capture_distinguishes_a_loading_shell_from_a_real_empty_timetable() {
+        val shell = """<h1>学期理论课表</h1><table id="timetable"></table>"""
+        assertNull(ScheduleScraper.inspectPage(JSONArray(listOf(shell)).toString()).snapshot)
+        val empty = """<table id="timetable"><tr><td>无课程</td></tr></table>"""
+        val capture = ScheduleScraper.inspectPage(JSONArray(listOf(empty)).toString())
+        assertTrue(capture.snapshot!!.courses.isEmpty())
+    }
+
+    @Test
+    fun capture_keeps_login_forms_distinct_from_timetable_shells() {
+        val login = """<form><input id="userAccount"><input type="password"></form>"""
+        val capture = ScheduleScraper.inspectPage(JSONArray(listOf(login)).toString())
+        assertTrue(capture.login)
+        assertNull(capture.snapshot)
+    }
+
+    @Test
+    fun capture_recognizes_the_teaching_portal_login_response_inside_plain_text_webview() {
+        val loginMessages = listOf("请先登录系统", "璇峰厛鐧诲綍绯荤粺")
+        for (message in loginMessages) {
+            val html = """<html><body><pre>{"flag1":2,"msgContent":"$message"}</pre></body></html>"""
+            val capture = ScheduleScraper.inspectPage(JSONArray(listOf(html)).toString())
+            assertTrue(capture.login)
+            assertNull(capture.snapshot)
+        }
+        assertFalse(ScheduleRepository.looksLikeLoginPage("""{"flag1":2,"msgContent":"请求失败"}"""))
     }
 
     /** 与 App.vue / ScheduleRepository 一致的周次匹配（精简版） */

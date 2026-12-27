@@ -265,21 +265,21 @@ class CropBackgroundActivity : ComponentActivity() {
 
     companion object {
         // 与 web/src/styles/tokens.css 对应的令牌（画布页只用这几个）
-        private const val LIGHT_PAGE = "#F2F1F5"
-        private const val LIGHT_CARD = "#FFFCFE"
-        private const val LIGHT_BLOCK = "#EFEDF2"
-        private const val LIGHT_TEXT = "#20232B"
-        private const val LIGHT_TEXT2 = "#626674"
-        private const val LIGHT_BTN = "#0066CC"
+        private const val LIGHT_PAGE = "#F4F7FC"
+        private const val LIGHT_CARD = "#FFFFFF"
+        private const val LIGHT_BLOCK = "#EDF2F9"
+        private const val LIGHT_TEXT = "#14223B"
+        private const val LIGHT_TEXT2 = "#586981"
+        private const val LIGHT_BTN = "#215EEF"
         private const val LIGHT_BTN_INK = "#FFFFFF"
 
-        private const val DARK_PAGE = "#171411"
-        private const val DARK_CARD = "#282420"
-        private const val DARK_BLOCK = "#36302B"
-        private const val DARK_TEXT = "#F5F1EC"
-        private const val DARK_TEXT2 = "#BDAFA3"
-        private const val DARK_BTN = "#FF9E45"
-        private const val DARK_BTN_INK = "#2B1A08"
+        private const val DARK_PAGE = "#101827"
+        private const val DARK_CARD = "#192438"
+        private const val DARK_BLOCK = "#223049"
+        private const val DARK_TEXT = "#EEF4FF"
+        private const val DARK_TEXT2 = "#B3C1D7"
+        private const val DARK_BTN = "#91B8FF"
+        private const val DARK_BTN_INK = "#102044"
 
         /** 进程内共享一个后台线程：解码/编码背景图（不占主线程，也不随 Activity 反复建线程）。 */
         private val bgIo: Executor = Executors.newSingleThreadExecutor { r ->

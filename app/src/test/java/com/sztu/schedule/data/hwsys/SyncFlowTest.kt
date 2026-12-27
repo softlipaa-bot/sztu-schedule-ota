@@ -11,7 +11,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class SyncFlowTest {
     @Test
-    fun attendancePageStillQueriesAcmWhenJwxtLoginIsCancelled() = runBlocking {
+    fun returningFromLoginAttemptsRealSyncEvenWithoutCachedSessionId() = runBlocking {
+        var syncCalls = 0
+        val report = runUnified(SyncOrigin.FULL, hooks(
+            jwxtReady = false,
+            promptJwxt = { true },
+            schedule = { syncCalls++; true to "" },
+        ))
+        assertTrue(report.schedule.ok)
+        assertEquals(1, syncCalls)
+    }
+
+    @Test
+    fun attendanceQueryFinishesWithoutOpeningScheduleLogin() = runBlocking {
         val steps = mutableListOf<String>()
         var prepares = 0
         val report = runUnified(
@@ -31,9 +43,10 @@ class SyncFlowTest {
             ),
         )
         assertTrue(report.attendance.ok)
-        assertTrue(report.schedule.cancelled)
-        assertTrue(report.message.contains("出勤已同步"))
-        assertTrue(steps.indexOf("attendance") < steps.indexOf("jwxt"))
+        assertEquals(ServiceLeg(), report.schedule)
+        assertEquals("出勤已同步", report.message)
+        assertEquals(1, steps.count { it == "attendance" })
+        assertFalse(steps.contains("jwxt"))
         assertFalse(steps.contains("schedule"))
     }
 
@@ -176,13 +189,14 @@ class SyncFlowTest {
     @Test
     fun jwxtPageIsNotAnAcmTokenPage() {
         assertTrue(isJwxtPage("https://jwxt.sztu.edu.cn/jsxsd/framework/xsMain.jsp"))
-        assertFalse(isAcmTokenCarrier("https://jwxt.sztu.edu.cn/jsxsd/framework/xsMain.jsp"))
-        assertTrue(isAcmTokenCarrier("https://acm.sztu.edu.cn:40130/hwsys/ssologin_callback?code=abc"))
-        assertTrue(isHwsysAppUrl("https://acm.sztu.edu.cn:40130/hwsys/home"))
-        assertFalse(isAcmTokenCarrier("http://acm.sztu.edu.cn/sso/ssologin?sclient_id=hwsys"))
-        assertFalse(isAcmTokenCarrier("https://evil.example/hwsys/home"))
+        assertFalse(isHwsysSessionPage("https://jwxt.sztu.edu.cn/jsxsd/framework/xsMain.jsp"))
+        assertTrue(isHwsysSessionPage("https://eduhub.sztu.edu.cn/hwsys/ssologin_callback?code=abc"))
+        assertTrue(isHwsysAppUrl("https://eduhub.sztu.edu.cn/hwsys/home"))
+        assertFalse(isHwsysSessionPage("http://acm.sztu.edu.cn/sso/ssologin?sclient_id=hwsys"))
+        assertFalse(isHwsysSessionPage("https://eduhub.sztu.edu.cn:40130/hwsys/"))
+        assertFalse(isHwsysSessionPage("https://evil.example/hwsys/home"))
         assertEquals(
-            "https://acm.sztu.edu.cn/sso/ssologin?sclient_id=hwsys",
+            "https://cpc.sztu.edu.cn/sso/ssologin?sclient_id=hwsys",
             HwsysUrls.SSO_START,
         )
     }

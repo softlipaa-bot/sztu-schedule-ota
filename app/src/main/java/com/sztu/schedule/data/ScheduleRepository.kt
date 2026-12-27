@@ -7,14 +7,37 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.io.File
+import java.nio.charset.Charset
 import java.util.Calendar
 
 object JwxtUrls {
+    const val ENTRY = "https://jwxt.sztu.edu.cn/"
+
+    /** 公开入口会跳转到 HTTP 的 Logon.do。只将官网同一地址升级至 HTTPS，
+     * 保留校方生成的原始查询串，不在日志里记录、不重建授权参数。 */
+    fun secureEntry(url: String): String? {
+        val plain = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        if (plain.scheme != "http" || plain.host != CookieJar.HOST_JWXT ||
+            plain.rawUserInfo != null || plain.port !in setOf(-1, 80) ||
+            plain.rawPath !in setOf("/", "/Logon.do")) return null
+        return ENTRY.dropLast(1) + plain.rawPath +
+            (plain.rawQuery?.let { "?" + it } ?: "") + (plain.rawFragment?.let { "#" + it } ?: "")
+    }
+
     const val SSO =
         "https://auth.sztu.edu.cn/idp/authcenter/ActionAuthChain?entityId=jiaowu"
     const val SCHEDULE = "https://jwxt.sztu.edu.cn/jsxsd/xskb/xskb_list.do"
+    const val MAIN = "https://jwxt.sztu.edu.cn/jsxsd/framework/xsMain.jsp"
+
+    fun isStudentLanding(url: String): Boolean {
+        if (!url.startsWith("https://", ignoreCase = true) || CookieJar.hostOf(url) != CookieJar.HOST_JWXT) return false
+        return CookieJar.pathOf(url).lowercase() in setOf(
+            "/jsxsd/framework/xsmain.htmlx", "/jsxsd/framework/xsmain.jsp", "/jsxsd/xskb/xskb_list.do",
+        )
+    }
 
     fun isSignInPage(url: String): Boolean = when (CookieJar.hostOf(url)) {
         CookieJar.HOST_AUTH -> true
@@ -82,6 +105,7 @@ class ScheduleRepository(private val context: Context) {
     }
 
     fun clearSession() {
+        AcademicCache.clearAll(context)
         memJwxtScopes = emptyMap()
         memAuthScopes = emptyMap()
         prefs.edit()
@@ -224,15 +248,14 @@ class ScheduleRepository(private val context: Context) {
         prefs.edit().remove("session_verified_at").apply()
     }
 
-    suspend fun saveTimetablePage(html: String): ScheduleSnapshot = withContext(Dispatchers.IO) {
-        val parsed = ScheduleHtmlParser.parse(html)
-        if (parsed.courses.isEmpty() && !looksLikeTimetablePage(html)) {
-            prefs.edit().putBoolean("needs_resync", true).apply()
-            throw IllegalStateException("教务页面结构有变化，暂时无法解析，已保留本地课表缓存")
-        }
+    fun markScheduleNeedsResync() {
+        prefs.edit().putBoolean("needs_resync", true).apply()
+    }
+
+    suspend fun saveTimetable(snapshot: ScheduleSnapshot): ScheduleSnapshot = withContext(Dispatchers.IO) {
         persistWebViewCookies()
-        save(parsed)
-        parsed
+        save(snapshot)
+        snapshot
     }
 
     companion object {
@@ -266,6 +289,16 @@ class ScheduleRepository(private val context: Context) {
 
         fun looksLikeLoginPage(html: String): Boolean {
             val page = Jsoup.parse(html)
+            val body = page.body().text()
+            if (body.startsWith("{")) {
+                val response = runCatching { JSONObject(body) }.getOrNull()
+                if (response?.optInt("flag1") == 2) {
+                    val message = response.optString("msgContent")
+                    // 教务有时以 HTTP 200 / text/plain 返回登录提示，WebView 可能按 GBK 解码 UTF-8。
+                    val restored = message.toByteArray(Charset.forName("GBK")).toString(Charsets.UTF_8)
+                    if (message.contains("请先登录") || restored.contains("请先登录")) return true
+                }
+            }
             return page.selectFirst("input[type=password]") != null &&
                 (page.selectFirst("input#userAccount, input[name=userAccount]") != null ||
                     page.text().contains("统一身份认证") ||

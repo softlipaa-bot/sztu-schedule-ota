@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import campusMapUrl from "@/assets/campus-map.jpg";
-import DuifenePane from "@/components/DuifenePane.vue";
-import { blankDuifene, parseDuifene, type DuifeneState } from "@/lib/duifene";
+import AppIcon from "@/components/AppIcon.vue";
+import CampusArt from "@/components/CampusArt.vue";
+import AcademicQuery from "@/components/AcademicQuery.vue";
 import {
+  detailTransition,
   getResolvedTheme,
   getThemeMode,
   initTheme,
@@ -102,6 +104,7 @@ declare global {
   interface Window {
     ScheduleBridge?: {
       getState: () => string;
+      reportUi?: (event: string) => void;
       login: () => void;
       refresh: () => void;
       pinWidget: () => void;
@@ -126,18 +129,6 @@ declare global {
       setAttendanceTerm?: (termId: string) => string;
       confirmAttendanceRange?: (termId: string, start: string, end: string) => string;
     };
-    DuifeneBridge?: {
-      getState: () => string;
-      login: (account: string, password: string, savePassword: boolean) => void;
-      logout: () => void;
-      refreshCourses: () => void;
-      selectCourse: (courseId: string, classId: string) => string;
-      startWatch: () => void;
-      stopWatch: () => void;
-      supplyWebPassword: (password: string, savePassword: boolean) => void;
-      clearRecords?: () => string;
-    };
-    onDuifeneState?: (json: string) => void;
     onScheduleState?: (json: string) => void;
     onScheduleMessage?: (msg: string) => void;
     onOtaState?: (json: string) => void;
@@ -185,9 +176,33 @@ const SECTION_TIMES: Record<number, [string, string]> = {
   14: ["21:40", "21:50"],
 };
 
-/** 2026-11-11 授权新增独立「对分易」。出勤仍是教学辅助系统，两者不共用账号。 */
-type TabId = "today" | "schedule" | "attendance" | "duifene";
-const TAB_ORDER: Record<TabId, number> = { today: 0, schedule: 1, attendance: 2, duifene: 3 };
+const TABS = [
+  { id: "today", title: "今日" },
+  { id: "schedule", title: "课表" },
+  { id: "attendance", title: "出勤" },
+] as const;
+type TabId = typeof TABS[number]["id"];
+const TAB_ORDER: Record<TabId, number> = { today: 0, schedule: 1, attendance: 2 };
+const queryPage = ref<"grades" | "exams" | null>(null);
+watch(queryPage, async (page, previous) => {
+  window.ScheduleBridge?.reportUi?.(page || "today");
+  if (page || !previous) return;
+  await nextTick();
+  document.querySelector<HTMLButtonElement>(".shortcut." + previous)?.focus({ preventScroll: true });
+});
+const queryPanel = ref<InstanceType<typeof AcademicQuery> | null>(null);
+const rangeOpen = ref(false);
+const rangeInvalid = computed(() => !rangeStartInput.value || !rangeEndInput.value || rangeStartInput.value > rangeEndInput.value);
+function recordTone(row?: AttendanceRow) {
+  if (!row) return "";
+  if (row.kind === "confirmed_absence") return "cc-tag-alert";
+  if (row.kind === "pending" || row.kind === "unknown" || row.status === "迟到") return "cc-tag-warn";
+  return row.status === "已签" ? "cc-tag-ok" : "";
+}
+function recordLabel(row: AttendanceRow) {
+  if (row.kind === "confirmed_absence") return "缺勤";
+  return row.kind === "pending" ? "待确认" : row.status || "待核对";
+}
 
 function blankAttendance(headline = "未同步"): AttendanceView {
   return {
@@ -241,42 +256,6 @@ const attendance = ref<AttendanceState>({
   today: blankAttendance(),
   syncDetail: "",
 });
-const duifene = ref<DuifeneState>(blankDuifene());
-function applyDuifene(raw?: string | null) {
-  duifene.value = parseDuifene(raw);
-}
-function refreshDuifene() {
-  applyDuifene(window.DuifeneBridge?.getState?.());
-}
-function duifeneLogin(account: string, password: string, save: boolean) {
-  window.DuifeneBridge?.login?.(account, password, save);
-}
-function duifeneWebPassword(password: string, save: boolean) {
-  window.DuifeneBridge?.supplyWebPassword?.(password, save);
-}
-function duifeneSelect(courseId: string, classId: string): string {
-  const error = window.DuifeneBridge?.selectCourse?.(courseId, classId) || "";
-  refreshDuifene();
-  return error;
-}
-function duifeneClearRecords(): string {
-  const error = window.DuifeneBridge?.clearRecords?.() || "";
-  refreshDuifene();
-  return error;
-}
-function duifeneLogout() {
-  window.DuifeneBridge?.logout?.();
-}
-function duifeneRefreshCourses() {
-  window.DuifeneBridge?.refreshCourses?.();
-}
-function duifeneStart() {
-  window.DuifeneBridge?.startWatch?.();
-}
-function duifeneStop() {
-  window.DuifeneBridge?.stopWatch?.();
-}
-
 const absenceOnly = ref(true);
 const openAttendanceId = ref("");
 const ATTENDANCE_PAGE_SIZE = 10;
@@ -342,6 +321,19 @@ function openApkBrowser() {
 
 const busy = ref(false);
 const message = ref("");
+const canClearAcademic = typeof window.AcademicBridge?.clearSaved === "function";
+const cacheAction = ref<"idle" | "confirm" | "clearing" | "cleared" | "failed">("idle");
+watch(settingsPage, () => { if (cacheAction.value !== "clearing") cacheAction.value = "idle"; });
+function clearAcademicCache() {
+  if (cacheAction.value !== "confirm") return;
+  cacheAction.value = "clearing";
+  window.onAcademicCleared = ok => {
+    cacheAction.value = ok ? "cleared" : "failed";
+    delete window.onAcademicCleared;
+  };
+  try { window.AcademicBridge?.clearSaved?.(); }
+  catch { window.onAcademicCleared?.(false); }
+}
 const viewWeek = ref(1);
 
 // liveTeachingWeek 的 immediate watcher 会在 setup 中同步求值，时钟必须先初始化。
@@ -353,12 +345,21 @@ let clockTimer: ReturnType<typeof setInterval> | null = null;
 type GridCourse = Course & { start: number; end: number };
 const selected = ref<GridCourse | null>(null);
 
-function toneOf(name: string): number {
-  return (Math.abs(hash(name)) % 5) + 1;
+// 按首次出现的顺序分配色带，避免课程名称散列碰撞。切周时保持同一门课的颜色。
+const courseTones = computed(() => {
+  const colors = new Map<string, number>();
+  for (const c of snap.value.courses) {
+    if (!colors.has(c.name)) colors.set(c.name, (colors.size % 6) + 1);
+  }
+  return colors;
+});
+function toneOf(name: string) {
+  return courseTones.value.get(name) ?? 1;
 }
 
 /** 跟手滑动（可打断结算、速度甩、直写 transform） */
-const SLIDE_MS = 180;
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const slideMs = () => reducedMotion.matches ? 0 : 265;
 const dragX = ref(0);
 const dragging = ref(false);
 const settling = ref(false);
@@ -377,7 +378,7 @@ let lastSampleX = 0;
 let lastSampleT = 0;
 let velocityX = 0;
 
-const DAY_HEAD_PX = 34;
+const DAY_HEAD_PX = 54;
 
 /**
  * 内容区尺寸：clientWidth/clientHeight 含 padding，必须扣掉。
@@ -397,6 +398,7 @@ function measurePaneWidth() {
 }
 
 function clearSettleTimer() {
+  weekDestination.value = null;
   if (settleTimer != null) {
     window.clearTimeout(settleTimer);
     settleTimer = null;
@@ -413,7 +415,7 @@ function setTrackTransform(x: number, withTransition: boolean) {
     return;
   }
   el.style.transition = withTransition
-    ? `transform ${SLIDE_MS}ms cubic-bezier(0.22, 0.92, 0.28, 1)`
+    ? `transform ${slideMs()}ms cubic-bezier(0.2, 0.75, 0.22, 1)`
     : "none";
   el.style.transform = `translate3d(${-w + x}px,0,0)`;
 }
@@ -482,7 +484,7 @@ function applyState(raw: string) {
     const live = liveTeachingWeek.value;
     // 用实时周覆盖缓存，并在用户仍看「当前周」时跟随跳转
     snap.value = { ...snap.value, teachingWeek: live };
-    if (viewWeek.value <= 1 || viewWeek.value === prevWeek || viewWeek.value === next.teachingWeek) {
+    if (viewWeek.value === prevWeek || viewWeek.value === next.teachingWeek) {
       viewWeek.value = live;
     }
   } catch {
@@ -561,13 +563,8 @@ function courseSections(c: Course): { start: number; end: number } {
   return { start: 1, end: 2 };
 }
 
-function hash(s: string) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return h;
-}
-
 function week1Monday(): Date {
+  if (Number(snap.value.termStartMs) > 0) return new Date(Number(snap.value.termStartMs));
   const term = snap.value.term || "";
   const m = term.match(/(20\d{2})(?:\s*[-–]\s*(20\d{2}))?/);
   const y1 = m ? Number(m[1]) : new Date().getFullYear();
@@ -617,7 +614,6 @@ const liveTeachingWeek = computed(() => {
 });
 
 const weekDates = computed(() => datesForWeek(viewWeek.value));
-const monthLabel = computed(() => `${weekDates.value[0].getMonth() + 1}月`);
 
 const maxWeek = computed(() => {
   let max = Math.max(liveTeachingWeek.value, snap.value.teachingWeek || 0, 18);
@@ -625,7 +621,7 @@ const maxWeek = computed(() => {
     const m = c.weeks?.match(/\d+/g);
     if (m) for (const n of m) max = Math.max(max, parseInt(n, 10));
   }
-  return Math.min(Math.max(max, 1), 22);
+  return Math.min(Math.max(max, 1), 30);
 });
 
 watch(
@@ -676,25 +672,24 @@ const maxSection = computed(() => {
 /** 按网格可视高度均分节次行，铺满下方，避免课表底下留白 */
 const rowPx = computed(() => {
   const n = maxSection.value;
-  const fallback = n >= 13 ? 36 : 40;
+  const fallback = 43;
   const body = gridBodyH.value;
   if (body <= DAY_HEAD_PX + n * 24) return fallback;
-  return Math.max(26, Math.floor((body - DAY_HEAD_PX) / n));
+  return Math.max(43, (body - DAY_HEAD_PX) / n);
 });
 
 const sectionRows = computed(() => Array.from({ length: maxSection.value }, (_, i) => i + 1));
 
 /** 旧逻辑用背景图亮度切配色；现在配色全部来自主题令牌，只保留给 has-bg 的对比度提示 */
-const darkBg = computed(() => getResolvedTheme() === "dark" && !!snap.value.bgImageUrl);
+const darkBg = computed(() => resolvedTheme.value === "dark" && !!snap.value.bgImageUrl);
 
 /** 左 / 中 / 右 三页；key 固定，换周只改内容，避免整页卸载卡顿 */
+const weekDestination = ref<number | null>(null);
 const weekPanes = computed(() => {
   const cur = viewWeek.value;
-  return [
-    { key: "prev", week: cur - 1, dates: datesForWeek(cur - 1), courses: coursesForWeek(cur - 1) },
-    { key: "cur", week: cur, dates: datesForWeek(cur), courses: coursesForWeek(cur) },
-    { key: "next", week: cur + 1, dates: datesForWeek(cur + 1), courses: coursesForWeek(cur + 1) },
-  ];
+  const target = weekDestination.value ?? cur;
+  const pane = (key: string, week: number) => ({ key, week, dates: datesForWeek(week), courses: coursesForWeek(week) });
+  return [pane("prev", target < cur ? target : cur - 1), pane("cur", cur), pane("next", target > cur ? target : cur + 1)];
 });
 
 const syncedText = computed(() => {
@@ -804,8 +799,9 @@ const homeBanner = computed<HomeBanner | null>(() => {
     };
   }
   // 3) 完全没有课表
+  if (s.emptyTerm && !hasCourses) return null;
   if (!hasCourses) {
-    if (state === "NONE") return { tone: "warn", title: "未登录", desc: "还没有课表，先登录教务再同步", action: "login" };
+    if (state === "NONE") return { tone: "warn", title: "未登录", desc: "点右上角设置，选择「登录与同步」", action: "login" };
     return { tone: "warn", title: "还没有课表", desc: "登录教务后同步一次即可", action: "login" };
   }
   // 4) 有缓存但会话未验证：能看，但不是「已登录」
@@ -813,13 +809,13 @@ const homeBanner = computed<HomeBanner | null>(() => {
     return {
       tone: "warn",
       title: "缓存可看",
-      desc: "当前显示的是本地缓存，会话未验证；课程可能有变动",
+      desc: "当前为上次同步的课表，课程可能有变动",
       action: "login",
     };
   }
   // 5) 本学期确实是空课表（不是失败）
   if (s.emptyTerm) {
-    return { tone: "warn", title: "本学期空课表", desc: "教务返回 0 门课，属正常空学期" };
+    return { tone: "warn", title: "本学期空课表", desc: "教务系统暂未安排课程" };
   }
   return null;
 });
@@ -871,7 +867,7 @@ function bounceBack() {
   settleTimer = window.setTimeout(() => {
     settleTimer = null;
     settling.value = false;
-  }, SLIDE_MS);
+  }, slideMs());
 }
 
 function commitWeek(delta: -1 | 1) {
@@ -898,6 +894,7 @@ function animateToWeek(target: number, dir: 1 | -1) {
   }
   settling.value = true;
   dragging.value = false;
+  weekDestination.value = target;
   const to = dir > 0 ? -w : w;
   dragX.value = to;
   pendingDragX = to;
@@ -908,7 +905,7 @@ function animateToWeek(target: number, dir: 1 | -1) {
   settleTimer = window.setTimeout(() => {
     settleTimer = null;
     finishSettleToWeek(target);
-  }, SLIDE_MS);
+  }, slideMs());
 }
 
 /** 带动画跳到指定周（用于点周次 / 右下角返回本周） */
@@ -1014,6 +1011,12 @@ function onTouchEnd() {
   else bounceBack();
 }
 
+function chooseWeek(event: Event) {
+  const select = event.currentTarget as HTMLSelectElement;
+  const week = Number(select.value);
+  select.value = String(viewWeek.value);
+  goToWeek(week);
+}
 function prevWeek() {
   if (viewWeek.value <= 1) return;
   cancelSettlingToFinger();
@@ -1058,7 +1061,7 @@ function switchTab(next: TabId) {
   if (next === "schedule") {
     nextTick(() => {
       measurePaneWidth();
-      setTrackTransform(-paneWidth.value, false);
+      setTrackTransform(0, false);
     });
   }
 }
@@ -1079,7 +1082,7 @@ function openSettingsPage(page: SettingsPage) {
   settingsMenuOpen.value = false;
   if (page === "map") resetMapZoom();
   settingsPage.value = page;
-  if (page === "term") syncTermStartLocal();
+  if (page === "term") { message.value = ""; syncTermStartLocal(); }
 }
 function closeSettingsPage() {
   settingsPage.value = null;
@@ -1103,11 +1106,9 @@ function syncThemeState() {
 }
 function onToggleTheme() {
   toggleTheme();
-  syncThemeState();
 }
 function pickThemeMode(next: ThemeMode) {
   setThemeMode(next);
-  syncThemeState();
 }
 const themeToggleLabel = computed(() =>
   resolvedTheme.value === "dark" ? "切换到浅色外观" : "切换到深色外观"
@@ -1253,7 +1254,7 @@ function onAppVisible() {
 function parseHm(hm: string): number {
   const m = String(hm || "").match(/(\d{1,2}):(\d{2})/);
   if (!m) return -1;
-  return Number(m[1]) * 60 + Number(m[2]);
+  return Number(m[1]) <= 23 && Number(m[2]) <= 59 ? Number(m[1]) * 60 + Number(m[2]) : -1;
 }
 
 /** 当前分钟数；依赖 clockTick，30s 时钟推进后重算。 */
@@ -1381,6 +1382,23 @@ const lastDoneCourse = computed(() => {
   return done.length ? done[done.length - 1] : null;
 });
 
+// 空课日只预告下一次已确认上课的日期，不把其它天的课算进今天。
+const upcomingClass = computed(() => {
+  if (todayCourses.value.length || !snap.value.courses.length) return null;
+  const now = new Date();
+  for (let week = liveTeachingWeek.value; week <= maxWeek.value; week++) {
+    const dates = datesForWeek(week);
+    const c = coursesForWeek(week)
+      .filter(v => dates[v.weekday - 1] > now && weekMatchOf(v.weeks, week) === "match")
+      .sort((a,b) => a.weekday - b.weekday || a.start - b.start)[0];
+    if (c) {
+      const date = dates[c.weekday - 1];
+      const day = date.toDateString() === addDays(now, 1).toDateString() ? "明天" : fmtDate(date) + " 周" + WEEKDAY[c.weekday];
+      return [day, c.startTime, c.name].filter(Boolean).join("  ");
+    }
+  }
+  return null;
+});
 const todayHeader = computed(() => {
   void clockTick.value;
   const d = new Date();
@@ -1426,13 +1444,13 @@ const heroState = computed<HeroState>(() => {
       return { tone: "error", status: banner.title, title: "课表读取失败", meta: banner.desc };
     }
     if (s.emptyTerm) {
-      return { tone: "quiet", status: "本学期空课表", title: "本学期暂无课程", meta: "教务返回 0 门课，属正常空学期" };
+      return { tone: "quiet", status: "本学期空课表", title: "本学期暂无课程", meta: "教务系统暂未安排课程" };
     }
     return {
       tone: banner ? "warn" : "quiet",
       status: banner?.title ?? "未登录",
-      title: "还没有课表",
-      meta: banner?.desc ?? "登录教务后同步一次即可",
+      title: "欢迎使用深技大课表",
+      meta: "同步后可查看今天的课程和上课地点",
     };
   }
 
@@ -1530,27 +1548,34 @@ const heroState = computed<HeroState>(() => {
   return { tone: "quiet", status: "今日课程", title: `${todayCount} 门课`, meta: "" };
 });
 
-const heroFoot = computed(() => {
-  const d = new Date();
-  const bits = [`${d.getMonth() + 1}月${d.getDate()}日`, `周${WEEKDAY[todayWeekday()]}`];
-  if (liveTeachingWeek.value > 0) bits.push(`第 ${liveTeachingWeek.value} 周`);
-  if (snap.value.term) bits.push(snap.value.term);
-  return bits;
+const heroCourse = computed(() => !homeBanner.value ? liveCourse.value || nextCourse.value : null);
+const progress = computed(() => {
+  const c = liveCourse.value;
+  if (!c || homeBanner.value) return null;
+  const hm = courseMinutes(c)!;
+  return 100 * (nowMinutes() - hm.start) / (hm.end - hm.start);
 });
-
-const todayListNote = computed(() => {
-  if (!todayCourses.value.length) return "";
-  const live = liveCourse.value;
-  if (live) return `正在上课 · ${live.startTime}–${live.endTime}`;
-  const next = nextCourse.value;
-  if (next) return `下一节 ${next.startTime}`;
-  if (lastDoneCourse.value) {
-    const pending = uncertainTodayCourses.value.length + timedUnknownTodayCourses.value.length;
-    return pending ? `已确认课程已结束 · 另有 ${pending} 门待核对` : "今日已全部结束";
-  }
-  if (timedUnknownTodayCourses.value.length) return "时间待核对";
-  return uncertainTodayCourses.value.length ? "周次待核对" : "";
+const countdown = computed(() => {
+  if (!heroCourse.value) return "";
+  const hm = courseMinutes(heroCourse.value)!;
+  const minutes = (liveCourse.value ? hm.end : hm.start) - nowMinutes();
+  const duration = [minutes >= 60 ? Math.floor(minutes / 60) + " 小时" : "", minutes % 60 ? minutes % 60 + " 分钟" : ""].filter(Boolean).join(" ");
+  return "距" + (liveCourse.value ? "下课 " : "上课 ") + duration;
 });
+function ended(c: Course) {
+  const hm = courseMinutes(c);
+  return hm && weekMatchClassOf(c.id) === "match" && hm.end <= nowMinutes();
+}
+function sameDay(date: Date) {
+  void clockTick.value;
+  return date.toDateString() === new Date().toDateString();
+}
+const prettyTerm = computed(() => {
+  const term = snap.value.term || "";
+  const m = term.match(/^(20\d\d)-(20\d\d)-([12])$/);
+  return m ? (m[3] === "1" ? m[1] + " 年秋季学期" : m[2] + " 年春季学期") : term;
+});
+const weekPeriod = computed(() => weekDates.value.map(fmtDate).filter((_, i) => i === 0 || i === 6).join(" – "));
 
 function syncData(origin?: string) {
   message.value = origin === "attendance" ? "正在检查教学辅助系统" : "正在同步课表";
@@ -1574,9 +1599,12 @@ function openScheduleAttendance() {
     applyAttendance(window.ScheduleBridge.setAttendanceTerm(term));
   }
   absenceOnly.value = false;
+  attendancePage.value = 1;
+  resetAttendanceListPosition();
   switchTab("attendance");
 }
 function onPickAttendanceTerm(event: Event) {
+  rangeOpen.value = false;
   const term = (event.target as HTMLSelectElement).value;
   if (window.ScheduleBridge?.setAttendanceTerm) applyAttendance(window.ScheduleBridge.setAttendanceTerm(term));
 }
@@ -1584,6 +1612,7 @@ function confirmAttendanceRange() {
   const term = attendance.value.viewTerm;
   if (!term || !window.ScheduleBridge?.confirmAttendanceRange) return;
   applyAttendance(window.ScheduleBridge.confirmAttendanceRange(term, rangeStartInput.value, rangeEndInput.value));
+  rangeOpen.value = !attendance.value.view.rangeConfirmed;
 }
 const attendanceRows = computed(() => attendance.value.view.rows || []);
 const attendancePageCount = computed(() =>
@@ -1640,6 +1669,10 @@ function saveTermStart() {
     message.value = "日期格式应为 yyyy-MM-dd";
     return;
   }
+  if (new Date(raw + "T00:00:00").getDay() !== 1) {
+    message.value = "请选择第 1 周的周一";
+    return;
+  }
   const json = window.ScheduleBridge?.setTermStart?.(raw);
   if (json) applyState(json);
   message.value = "已保存校历起点";
@@ -1673,7 +1706,10 @@ function fmtDate(d: Date) {
 }
 
 function handleAndroidBack(): boolean {
-  if (window.__duifeneConsumeBack?.()) return true;
+  if (queryPage.value) {
+    if (!queryPanel.value?.back()) queryPage.value = null;
+    return true;
+  }
   if (selected.value) {
     closeCourse();
     return true;
@@ -1686,7 +1722,12 @@ function handleAndroidBack(): boolean {
     closeSettingsMenu();
     return true;
   }
-  if (tab.value === "schedule" || tab.value === "attendance" || tab.value === "duifene") {
+  if (tab.value === "attendance" && (openAttendanceId.value || rangeOpen.value)) {
+    if (openAttendanceId.value) openAttendanceId.value = "";
+    else rangeOpen.value = false;
+    return true;
+  }
+  if (tab.value === "schedule" || tab.value === "attendance") {
     switchTab("today");
     return true;
   }
@@ -1694,6 +1735,7 @@ function handleAndroidBack(): boolean {
 }
 
 watch(tab, (t) => {
+  window.ScheduleBridge?.reportUi?.(t);
   if (t === "schedule") {
     nextTick(() => {
       measurePaneWidth();
@@ -1722,8 +1764,7 @@ onMounted(() => {
   themeUnsub = onThemeChange(() => syncThemeState());
 
   window.__handleAndroidBack = handleAndroidBack;
-  window.onDuifeneState = applyDuifene;
-  refreshDuifene();
+  window.addEventListener("keydown", onEscape);
   const raw = window.ScheduleBridge?.getState?.();
   if (raw) applyState(raw);
   applyAttendance(window.ScheduleBridge?.getAttendanceState?.());
@@ -1767,7 +1808,11 @@ onMounted(() => {
   });
 });
 
+function onEscape(event: KeyboardEvent) {
+  if (event.key === "Escape" && handleAndroidBack()) event.preventDefault();
+}
 onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onEscape);
   clearSettleTimer();
   if (dragRaf) cancelAnimationFrame(dragRaf);
   resizeObs?.disconnect();
@@ -1791,9 +1836,7 @@ onBeforeUnmount(() => {
   if (window.onAttendanceState === applyAttendance) {
     delete window.onAttendanceState;
   }
-  if (window.onDuifeneState === applyDuifene) {
-    delete window.onDuifeneState;
-  }
+
 });
 </script>
 
@@ -1802,6 +1845,7 @@ onBeforeUnmount(() => {
     <div
       class="app-shell"
       :class="{ 'has-bg': hasBg, 'dark-bg': darkBg }"
+      :inert="!!queryPage || !!selected || settingsMenuOpen || !!settingsPage"
       :style="shellStyle"
     >
       <div v-if="hasBg" class="bg-layer fade-in" aria-hidden="true" />
@@ -1821,72 +1865,10 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <button
-          type="button"
-          class="side-item"
-          :class="{ active: tab === 'today' }"
-          :aria-current="tab === 'today' ? 'page' : undefined"
-          @click="switchTab('today')"
-        >
-          <span class="ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="8.2" />
-              <path d="M12 7.6V12l3 1.8" />
-            </svg>
-          </span>
-          <span>今日</span>
+        <button v-for="item in TABS" :key="item.id" type="button" class="side-item"
+          :class="{ active: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" @click="switchTab(item.id)">
+          <AppIcon :name="item.id" :size="23"/><span>{{ item.title }}</span>
         </button>
-
-        <button
-          type="button"
-          class="side-item"
-          :class="{ active: tab === 'schedule' }"
-          :aria-current="tab === 'schedule' ? 'page' : undefined"
-          @click="switchTab('schedule')"
-        >
-          <span class="ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3.2" y="4.4" width="17.6" height="16.2" rx="3" />
-              <path d="M3.2 9.4h17.6M8.2 2.6v3.6M15.8 2.6v3.6" />
-              <path d="M7.4 13h3v3h-3zM13.6 13h3v3h-3z" />
-            </svg>
-          </span>
-          <span>课表</span>
-        </button>
-
-        <button
-          type="button"
-          class="side-item"
-          :class="{ active: tab === 'attendance' }"
-          :aria-current="tab === 'attendance' ? 'page' : undefined"
-          @click="switchTab('attendance')"
-        >
-          <span class="ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M8 4.5h8" />
-              <rect x="5" y="3.2" width="14" height="17.6" rx="3" />
-              <path d="M8.2 10.2h7.6M8.2 14h7.6M8.2 17.2h4.4" />
-            </svg>
-          </span>
-          <span>出勤</span>
-        </button>
-
-        <button
-          type="button"
-          class="side-item"
-          :class="{ active: tab === 'duifene' }"
-          :aria-current="tab === 'duifene' ? 'page' : undefined"
-          @click="switchTab('duifene')"
-        >
-          <span class="ico" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="8.2" />
-              <path d="M8.2 12.2l2.4 2.4 5.2-5.4" />
-            </svg>
-          </span>
-          <span>对分易</span>
-        </button>
-
         <p class="side-foot">
           {{ sessionLabel }}<br />
           上次同步 {{ syncedText }}
@@ -1895,23 +1877,20 @@ onBeforeUnmount(() => {
 
       <div class="main-col">
         <header class="top-bar">
-          <div class="head-left">
-            <p class="head-date num">
-              {{ tab === "today" ? todayHeader.date : tab === "attendance" ? "出勤记录" : tab === "duifene" ? "对分易" : monthLabel }}
+          <div class="head-left" :key="tab">
+            <p class="head-date">
+              <template v-if="tab === 'today'">{{ todayHeader.date }}<span class="weekday">{{ todayHeader.weekday }}</span></template>
+              <template v-else-if="tab === 'schedule'">周课表</template>
+              <template v-else>出勤记录</template>
             </p>
-            <p class="head-sub">
-              <template v-if="tab === 'today'">
-                {{ todayHeader.weekday }} · {{ todayHeader.week || "教学周未同步" }}
-              </template>
-              <template v-else-if="tab === 'attendance'">
-                {{ attendance.viewTerm || snap.term || "学期未对应" }}
-              </template>
-              <template v-else-if="tab === 'duifene'">课程签到</template>
-              <template v-else>{{ snap.term || "未同步学期" }}</template>
+            <p class="head-sub" :key="tab === 'schedule' ? viewWeek : 0">
+              <template v-if="syncing">{{ snap.syncStage || '正在同步…' }}</template>
+              <template v-else-if="tab === 'today'">{{ snap.term ? [todayHeader.week, prettyTerm].join("  ·  ") : "深圳技术大学" }}</template>
+              <template v-else-if="tab === 'schedule'">{{ prettyTerm || '未同步学期' }}  ·  {{ weekPeriod }}</template>
+              <template v-else>教学辅助系统</template>
             </p>
           </div>
           <div class="head-actions">
-            <span v-if="syncing" class="sync-badge">{{ snap.syncStage || "同步中" }}</span>
             <!-- 顶部快捷按钮：每次点击都在浅色 ↔ 深色之间立即切换（系统模式在「外观」里） -->
             <button
               type="button"
@@ -1930,7 +1909,7 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="icon-btn glass gear"
+              class="icon-btn gear"
               :class="{ open: settingsMenuOpen || !!settingsPage }"
               aria-label="设置"
               @click="toggleSettingsMenu"
@@ -1944,163 +1923,88 @@ onBeforeUnmount(() => {
         </header>
 
         <div class="page-host">
-          <!-- 今日 -->
-          <div
-            class="tab-pane-host"
-            :class="{ active: tab === 'today' }"
-            :style="{ transform: paneTransform('today') }"
-            :aria-hidden="tab !== 'today'"
-            :inert="tab !== 'today'"
-          >
+          <div class="tab-pane-host" :class="{ active: tab === 'today' }" :style="{ transform: paneTransform('today') }"
+            :aria-hidden="tab !== 'today'" :inert="tab !== 'today'">
             <section class="today-pane">
               <div class="today-scroll">
-                <!-- 标志性主卡：装饰花形只做视觉，不是按钮，也不接收焦点 -->
                 <article class="hero" aria-labelledby="hero-title">
-                  <div class="hero-info">
-                    <p class="hero-status" :class="'tone-' + heroState.tone">
-                      <span class="dot" aria-hidden="true" />
-                      <span>{{ heroState.status }}</span>
-                    </p>
-                    <h1 id="hero-title" class="hero-title">{{ heroState.title }}</h1>
-                    <p v-if="heroState.meta" class="hero-meta">{{ heroState.meta }}</p>
-                    <p class="hero-foot">
-                      <template v-for="(bit, i) in heroFoot" :key="bit">
-                        <span v-if="i > 0" class="sep" aria-hidden="true">·</span>
-                        <span :class="{ term: i === heroFoot.length - 1 && !!snap.term }">{{ bit }}</span>
-                      </template>
-                    </p>
-                  </div>
-                  <div class="hero-art" aria-hidden="true">
-                    <svg class="hero-wave" viewBox="0 0 120 200" preserveAspectRatio="none">
-                      <path d="M78 0 C 40 34, 108 74, 66 114 C 34 146, 58 172, 40 200 L120 200 L120 0 Z" />
-                    </svg>
-                    <div class="hero-badge">
-                      <svg class="hero-petals" viewBox="0 0 100 100">
-                        <!-- 八个同色圆 + 中心实心圆：并集形成连续封闭的圆润八瓣轮廓，
-                             不使用透明花瓣叠加，阴影也会跟着真实轮廓走 -->
-                        <g fill="currentColor">
-                          <circle
-                            v-for="k in 8"
-                            :key="k"
-                            cx="50"
-                            cy="18"
-                            r="15.5"
-                            :transform="`rotate(${(k - 1) * 45} 50 50)`"
-                          />
-                          <circle cx="50" cy="50" r="26" />
-                        </g>
-                      </svg>
-                      <svg class="hero-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 6.6S9.9 4.7 5.2 4.7v10.8c4.7 0 6.8 1.9 6.8 1.9s2.1-1.9 6.8-1.9V4.7C14.1 4.7 12 6.6 12 6.6z" />
-                        <path d="M12 6.6v10.8" />
-                      </svg>
+                  <CampusArt />
+                  <div class="hero-info" :key="heroState.status + heroState.title">
+                    <div class="hero-top">
+                      <span class="hero-status"><i />{{ heroState.status }}</span>
+                      <span v-if="countdown" class="remain">{{ countdown }}</span>
                     </div>
+                    <h1 id="hero-title" class="hero-title">{{ heroState.title }}</h1>
+                    <template v-if="heroCourse">
+                      <p class="hero-line num time-line"><AppIcon name="time" :size="16" />{{ heroCourse.startTime }} – {{ heroCourse.endTime }}<span>第 {{ heroCourse.start }}–{{ heroCourse.end }} 节</span></p>
+                      <p class="hero-line"><AppIcon name="pin" :size="16" />{{ [heroCourse.place, heroCourse.teacher].filter(Boolean).join("  ·  ") || "地点待公布" }}</p>
+                    </template>
+                    <p v-else class="hero-meta">{{ heroState.meta }}</p>
                   </div>
+                  <div v-if="progress !== null" class="class-progress" aria-hidden="true"><i :style="{ width: progress + '%' }"/></div>
                 </article>
 
-                <!-- 首页状态条（J29-02）：未登录 / 缓存可看 / 同步失败 / 解析需核对 分开说。
-                     「去登录 / 重新同步」按钮是新增业务入口，默认关闭（HOME_BANNER_ACTIONS）。 -->
-                <div
-                  v-if="HOME_STATUS_BANNER && homeBanner"
-                  class="home-banner"
-                  :class="'tone-' + homeBanner.tone"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <div class="hb-text">
-                    <p class="hb-title">{{ homeBanner.title }}</p>
-                    <p class="hb-desc">{{ homeBanner.desc }}</p>
-                  </div>
-                  <button
-                    v-if="HOME_BANNER_ACTIONS && homeBanner.action === 'login'"
-                    type="button"
-                    class="hb-action"
-                    @click="login"
-                  >
-                    去登录
-                  </button>
-                  <button
-                    v-else-if="HOME_BANNER_ACTIONS && homeBanner.action === 'refresh'"
-                    type="button"
-                    class="hb-action"
-                    :disabled="syncing"
-                    @click="refresh"
-                  >
-                    重新同步
+                <div v-if="HOME_STATUS_BANNER && homeBanner" class="home-banner" :class="'tone-' + homeBanner.tone" role="status">
+                  <AppIcon name="alert" :size="17" />
+                  <div class="hb-text"><strong class="hb-title">{{ homeBanner.title }}</strong> <span class="hb-desc">{{ homeBanner.desc }}</span></div>
+                  <button v-if="HOME_BANNER_ACTIONS && homeBanner.action" class="hb-action" :disabled="syncing" @click="homeBanner.action === 'login' ? login() : refresh()">
+                    {{ homeBanner.action === 'login' ? '去登录' : '重新同步' }}
                   </button>
                 </div>
 
-                <button type="button" class="att-summary" :class="{ 'is-alert': latestAttendance?.kind === 'confirmed_absence' }" @click="openScheduleAttendance">
-                  <span class="att-summary-copy">
-                    <span class="att-summary-kicker">最近一次出勤</span>
-                    <strong class="att-summary-title">
-                      {{ latestAttendance?.title || (attendance.today.queryComplete ? "暂无出勤记录" : attendance.today.headline || "未同步") }}
-                    </strong>
-                    <span v-if="latestAttendance" class="att-summary-meta">{{ latestAttendance.date }} · {{ latestAttendance.time }}</span>
-                    <span v-else class="att-summary-meta">{{ attendance.scheduleTerm || snap.term || "学期未同步" }}</span>
-                  </span>
-                  <span v-if="latestAttendance" class="cc-tag" :class="{ 'cc-tag-warn': latestAttendance.kind === 'pending' || latestAttendance.kind === 'unknown', 'cc-tag-alert': latestAttendance.kind === 'confirmed_absence' }">
-                    {{ latestAttendance.kind === "confirmed_absence" ? "缺勤" : latestAttendance.status }}
-                  </span>
-                  <span class="att-summary-go" aria-hidden="true">›</span>
-                </button>
+                <div class="shortcuts" aria-label="教务查询">
+                  <button class="shortcut grades" @click="queryPage = 'grades'">
+                    <span class="shortcut-icon"><AppIcon name="grades" :size="23" /></span>
+                    成绩查询<AppIcon name="next" :size="16"/>
+                  </button>
+                  <button class="shortcut exams" @click="queryPage = 'exams'">
+                    <span class="shortcut-icon"><AppIcon name="exams" :size="23" /></span>
+                    考试安排<AppIcon name="next" :size="16"/>
+                  </button>
+                </div>
 
-                <!-- 右栏自然流：标题紧贴列表。移动端 display:contents 让子元素直接参与
-                     外层纵向排列，宽屏才变成独立一列（标题不会被主卡高度推下去）。 -->
-                <div class="today-right">
-                  <div v-if="todayCourses.length" class="section-head">
-                    <h2 class="section-title">今日课程</h2>
-                    <span class="section-note">{{ todayListNote }}</span>
+                <section class="today-right" aria-label="今日课表">
+                  <div class="section-head">
+                    <h2 class="section-title">今日课表 <span v-if="snap.courses.length" class="total">{{ todayCourses.length }}</span></h2>
+                    <button class="inline-link" @click="switchTab('schedule'); goCurrentWeek()">周课表<AppIcon name="next" :size="15" /></button>
                   </div>
-                  <div v-if="todayCourses.length" class="course-list">
-                    <button
-                      v-for="c in todayCourses"
-                      :key="'t-' + c.id"
-                      type="button"
-                      class="course-card"
-                      :class="['tone-' + toneOf(c.name), { 'is-live': liveCourse?.id === c.id }]"
-                      @click="openCourse(c, $event)"
-                    >
-                      <span class="cc-time num">
-                        <span>{{ c.startTime || "—" }}</span>
-                        <span class="dur">{{ c.endTime || "—" }}</span>
-                      </span>
-                      <span class="cc-rule" aria-hidden="true" />
+                  <div class="course-list agenda" :key="todayHeader.date + (todayCourses.length ? 'list' : 'empty')">
+                    <div v-if="!todayCourses.length" class="agenda-empty">
+                      <span class="shortcut-icon"><AppIcon name="schedule" :size="21"/></span>
+                      <div class="cc-body">
+                        <span class="cc-name">{{ snap.courses.length ? "今天没有课" : syncing ? "正在同步课表" : snap.emptyTerm ? "本学期暂无课程" : "还没有课表" }}</span>
+                        <span class="cc-meta">{{ snap.courses.length ? (upcomingClass ? "下次上课  " + upcomingClass : "本学期暂无后续安排") : syncing ? "同步完成后自动显示" : snap.emptyTerm ? "请留意教务系统的课程安排" : "登录教务后查看今天的课程" }}</span>
+                      </div>
+                      <button v-if="!snap.courses.length && !syncing" class="inline-link" @click="snap.emptyTerm ? refresh() : login()">{{ snap.emptyTerm ? "重新同步" : "登录同步" }}</button>
+                    </div>
+                    <button v-for="c in todayCourses" :key="c.id" type="button" class="course-card"
+                      :class="{ 'is-live': liveCourse?.id === c.id, 'is-done': ended(c), 'is-next': !liveCourse && nextCourse?.id === c.id }"
+                      @click="openCourse(c, $event)">
+                      <span class="cc-time num"><span>{{ c.startTime || "—" }}</span><span class="dur">{{ c.endTime || "—" }}</span></span>
+                      <span class="cc-rule" aria-hidden="true"><i/></span>
                       <span class="cc-body">
                         <span class="cc-name">{{ c.name }}</span>
-                        <span class="cc-meta">
-                          <template v-if="c.place">{{ c.place }}</template>
-                          <template v-if="c.place && c.teacher"> · </template>
-                          <template v-if="c.teacher">{{ c.teacher }}</template>
-                          <template v-if="!c.place && !c.teacher">—</template>
-                        </span>
+                        <span class="cc-meta">{{ [c.place,c.teacher].filter(Boolean).join('  ·  ') || "地点待公布" }}</span>
                       </span>
-                      <span v-if="liveCourse?.id === c.id" class="cc-tag">正在上课</span>
-                      <span v-else-if="weekMatchClassOf(c.id) === 'unknown'" class="cc-tag cc-tag-warn">待核对</span>
+                      <span v-if="liveCourse?.id === c.id" class="cc-tag">上课中</span>
+                      <span v-else-if="!liveCourse && nextCourse?.id === c.id" class="cc-tag">下一节</span>
+                      <span v-else-if="weekMatchClassOf(c.id) === 'unknown' || !courseMinutes(c)" class="cc-tag cc-tag-warn">待核对</span>
+                      <span v-else-if="ended(c)" class="done-text">已结束</span>
+                      <AppIcon name="next" class="row-arrow" :size="15" />
                     </button>
                   </div>
-
-                  <div v-else-if="todayStatus === 'no_class'" class="state-card">
-                  <span class="state-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M4 8.5h16M7.5 4.5v3M16.5 4.5v3" />
-                      <rect x="3.5" y="5.5" width="17" height="14.5" rx="3" />
-                    </svg>
-                  </span>
-                  <p class="state-title">今天没有课</p>
-                    <p class="state-desc">本周这一天没有安排，去课表看看整周计划</p>
-                  </div>
-
-                  <div v-else-if="todayStatus === 'week_unknown'" class="state-card">
-                  <span class="state-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="8.5" />
-                      <path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.3M12 16.6h.01" />
-                    </svg>
-                  </span>
-                  <p class="state-title">周次待核对</p>
-                    <p class="state-desc">有课程但周次无法解析，已在课表中保留</p>
-                  </div>
+                </section>
+                <div class="latest">
+                  <h2 class="section-title">最近出勤</h2>
+                  <button type="button" class="att-summary" @click="openScheduleAttendance">
+                    <span class="att-symbol" :class="recordTone(latestAttendance)"><AppIcon :name="!latestAttendance ? 'attendance' : latestAttendance.status === '已签' ? 'ok' : 'alert'" /></span>
+                    <span class="cc-body">
+                      <span class="cc-name">{{ latestAttendance?.title || (attendance.today.queryComplete ? "暂无出勤记录" : attendance.today.headline || "未同步") }}</span>
+                      <span class="cc-meta">{{ latestAttendance ? [latestAttendance.date, latestAttendance.time].join('  ·  ') : '查看教学辅助系统记录' }}</span>
+                    </span>
+                    <span v-if="latestAttendance" class="cc-tag" :class="recordTone(latestAttendance)">{{ recordLabel(latestAttendance) }}</span>
+                    <AppIcon name="next" class="row-arrow" :size="16" />
+                  </button>
                 </div>
               </div>
             </section>
@@ -2128,25 +2032,25 @@ onBeforeUnmount(() => {
                     v-for="pane in weekPanes"
                     :key="pane.key"
                     class="week-pane"
-                    :style="paneStyle"
+                    :style="paneStyle" :inert="pane.key !== 'cur'" :aria-hidden="pane.key !== 'cur'"
                   >
                     <div
                       class="timetable"
                       :style="{
-                        gridTemplateColumns: `30px repeat(7, minmax(0, 1fr))`,
+                        gridTemplateColumns: `34px repeat(7, minmax(0, 1fr))`,
                         gridTemplateRows: `${DAY_HEAD_PX}px repeat(${maxSection}, ${rowPx}px)`,
-                        height: gridBodyH > 0 ? `${gridBodyH}px` : '100%',
+                        height: (DAY_HEAD_PX + maxSection * rowPx) + 'px',
                       }"
                     >
-                      <div class="cell corner" />
+                      <div class="cell corner">{{ pane.dates[0].getMonth()+1 }}月</div>
                       <div
                         v-for="d in 7"
                         :key="pane.key + '-h' + d"
                         class="cell day-head"
-                        :class="{ 'is-today': pane.key === 'cur' && d === todayWeekday() }"
+                        :class="{ 'is-today': sameDay(pane.dates[d - 1]) }"
                       >
                         <span class="wd">周{{ WEEKDAY[d] }}</span>
-                        <span class="date">{{ fmtDate(pane.dates[d - 1]) }}</span>
+                        <span class="date">{{ pane.dates[d - 1].getDate() === 1 ? fmtDate(pane.dates[d - 1]) : pane.dates[d - 1].getDate() }}</span>
                       </div>
 
                       <template v-for="sec in sectionRows" :key="pane.key + '-r' + sec">
@@ -2158,72 +2062,55 @@ onBeforeUnmount(() => {
                         <div
                           v-for="d in 7"
                           :key="pane.key + '-g' + sec + '-' + d"
-                          class="cell slot"
+                          class="cell slot" :class="{ weekdaySlot: sameDay(pane.dates[d - 1]) }"
                           :style="{ gridColumn: d + 1, gridRow: sec + 1 }"
                         />
                       </template>
 
-                      <div
+                      <button type="button"
                         v-for="c in pane.courses"
                         :key="pane.key + '-' + c.id"
                         class="course"
-                        :class="['tone-' + toneOf(c.name), { 'is-today': pane.key === 'cur' && liveCourse?.id === c.id }]"
+                        :class="['tone-' + toneOf(c.name), { 'is-today': pane.week === liveTeachingWeek && liveCourse?.id === c.id, compact: c.start === c.end }]"
                         :style="{
                           gridColumn: c.weekday + 1,
                           gridRow: `${c.start + 1} / ${c.end + 2}`,
                         }"
                         @click.stop="openCourse(c, $event)"
                       >
-                        <p class="cname">{{ c.name }}</p>
-                        <p v-if="c.teacher" class="cmeta">{{ c.teacher }}</p>
-                        <p v-if="c.place" class="cmeta">{{ c.place }}</p>
-                      </div>
+                        <span class="cname">{{ c.name }}</span>
+                        <span v-if="c.place" class="cmeta">{{ c.place }}</span>
+                        <span v-if="c.teacher" class="cmeta cteacher">{{ c.teacher }}</span>
+                      </button>
                     </div>
 
                     <div
                       v-if="pane.week >= 1 && pane.week <= maxWeek && !pane.courses.length && snap.courses.length"
                       class="pane-empty"
                     >
-                      本周暂无课程
+                      第 {{ pane.week }} 周暂无课程
                     </div>
                   </div>
                 </div>
 
                   <div v-if="!snap.courses.length && !syncing" class="empty-hint">
-                    <p>还没有课表</p>
-                    <p class="sub">请点右上角设置登录教务同步</p>
+                    <p>{{ snap.emptyTerm ? "本学期暂无课程" : "还没有课表" }}</p>
+                    <p v-if="!snap.emptyTerm" class="sub">请在右上角设置里登录教务并同步</p>
                   </div>
                 </div>
               </div>
 
               <div class="week-bar">
-                <button type="button" class="week-btn" aria-label="上一周" :disabled="viewWeek <= 1" @click="prevWeek">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M14.5 5.5L8 12l6.5 6.5" />
-                  </svg>
-                </button>
-                <button type="button" class="week-label num" @click="goCurrentWeek">
-                  第 {{ viewWeek }} 周
-                </button>
-                <button type="button" class="week-btn" aria-label="下一周" :disabled="viewWeek >= maxWeek" @click="nextWeek">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9.5 5.5L16 12l-6.5 6.5" />
-                  </svg>
-                </button>
+                <button class="week-btn" aria-label="上一周" :disabled="viewWeek <= 1" @click="prevWeek"><AppIcon name="back" :size="18"/></button>
+                <label class="week-pick">
+                  <strong class="week-label num" :key="viewWeek">第 {{ viewWeek }} 周</strong><AppIcon name="down" :size="15"/>
+                  <select aria-label="选择周次" :value="viewWeek" @change="chooseWeek">
+                    <option v-for="w in maxWeek" :key="w" :value="w">第 {{ w }} 周{{ w === liveTeachingWeek ? "（本周）" : "" }}</option>
+                  </select>
+                </label>
+                <button class="week-btn" aria-label="下一周" :disabled="viewWeek >= maxWeek" @click="nextWeek"><AppIcon name="next" :size="18"/></button>
+                <Transition name="fade"><button v-if="showBackCurrent" class="return-today" aria-label="返回本周" @click="goCurrentWeek"><span><span class="back-prefix">返回</span>本周</span></button></Transition>
               </div>
-
-              <button
-                v-if="showBackCurrent"
-                type="button"
-                class="fab-back"
-                aria-label="返回本周"
-                @click="goCurrentWeek"
-              >
-                <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M9 14L4 9l5-5" />
-                  <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
-                </svg>
-              </button>
             </section>
           </div>
 
@@ -2237,43 +2124,43 @@ onBeforeUnmount(() => {
           >
             <section class="attendance-pane">
               <div class="att-head">
-                <label class="att-term">
-                  <span>学期</span>
-                  <select :value="attendance.viewTerm" @change="onPickAttendanceTerm">
-                    <option v-if="!attendance.terms.length" value="">学期未对应</option>
-                    <option v-for="term in attendance.terms" :key="term.id" :value="term.id">
-                      {{ term.id }}{{ term.schedule ? " · 当前课表" : "" }}
-                    </option>
-                  </select>
-                </label>
-                <p class="att-range">
-                  {{ attendance.view.note || "还没有查询范围" }}
-                </p>
-                <div class="att-range-edit">
-                  <label>开始<input v-model="rangeStartInput" type="date" /></label>
-                  <label>结束<input v-model="rangeEndInput" type="date" /></label>
-                  <button type="button" class="btn btn-soft" @click="confirmAttendanceRange">确认此范围</button>
+                <div class="att-toolbar">
+                  <label class="pick-term">
+                    <select aria-label="出勤学期" :value="attendance.viewTerm" @change="onPickAttendanceTerm" :disabled="syncing || !attendance.terms.length">
+                      <option v-if="!attendance.terms.length" value="">学期未同步</option>
+                      <option v-for="term in attendance.terms" :key="term.id" :value="term.id">{{ term.id }}{{ term.schedule ? " · 当前" : "" }}</option>
+                    </select>
+                    <AppIcon name="down" :size="16"/>
+                  </label>
+                  <button class="btn btn-primary btn-mini" :disabled="syncing" @click="syncData('attendance')">
+                    <AppIcon name="refresh" :size="16" :class="{spin: syncing}"/>{{ syncing ? "查询中" : (attendance.loggedIn ? "查询出勤" : "登录并查询") }}
+                  </button>
                 </div>
-                <p v-if="!attendance.view.rangeConfirmed" class="att-flag">学期日期范围待确认</p>
-                <button type="button" class="btn btn-primary" :disabled="syncing" @click="syncData('attendance')">
-                  {{ syncing ? "同步中…" : snap.syncButtonLabel || (attendance.loggedIn ? "查询出勤" : "登录并同步") }}
+                <div class="att-result" role="status" :key="attendance.viewTerm + attendance.view.headline + syncing">
+                  <div class="att-count" :class="{ 'is-alert': (attendance.view.confirmedAbsences || 0) > 0 }">
+                    {{ syncing ? (snap.syncStage || message || '正在查询出勤') : attendance.view.headline || '未同步' }}
+                  </div>
+                  <span v-if="attendance.view.pendingCount" class="cc-tag cc-tag-warn">待确认 {{ attendance.view.pendingCount }} 条</span>
+                </div>
+                <button type="button" class="range-toggle" :aria-expanded="rangeOpen" @click="rangeOpen = !rangeOpen">
+                  <AppIcon name="schedule" :size="16"/>
+                  {{ attendance.view.rangeStart ? attendance.view.rangeStart + ' 至 ' + attendance.view.rangeEnd : '查询日期' }}
+                  <span>{{ attendance.view.rangeConfirmed ? '调整范围' : '待确认' }}</span>
+                  <AppIcon name="down" :size="15"/>
                 </button>
-                <p v-if="syncing" class="att-range" role="status">{{ snap.syncStage || message || "正在同步出勤" }}</p>
+                <div class="expand" :class="{expanded:rangeOpen}" :inert="!rangeOpen" :aria-hidden="!rangeOpen"><div><div class="att-range-edit">
+                  <label>开始日期<input v-model="rangeStartInput" type="date" /></label>
+                  <label>结束日期<input v-model="rangeEndInput" type="date" /></label>
+                  <p v-if="rangeInvalid" class="tip">请检查日期，结束日期不能早于开始日期。</p>
+                  <button class="btn btn-soft" :disabled="syncing || rangeInvalid || !attendance.viewTerm" @click="confirmAttendanceRange">确认此范围</button>
+                </div></div></div>
+                <p v-if="attendance.view.error" class="error-line">{{ attendance.view.error }}</p>
+                <p v-if="attendance.view.note && (rangeOpen || attendance.view.error || !attendance.view.queryComplete || !attendance.view.rangeConfirmed || attendance.view.pendingCount || /其他学期|官方 ID/.test(attendance.view.note))" class="tip">{{ attendance.view.note }}</p>
               </div>
-
-              <div class="att-summary-block">
-                <p class="att-count" :class="{ 'is-alert': (attendance.view.confirmedAbsences || 0) > 0 }">
-                  <template v-if="(attendance.view.confirmedAbsences || 0) > 0">已确认缺勤 {{ attendance.view.confirmedAbsences }}次</template>
-                  <template v-else>{{ attendance.view.headline || "未同步" }}</template>
-                </p>
-                <p v-if="(attendance.view.pendingCount || 0) > 0" class="att-pending">待确认 {{ attendance.view.pendingCount }} 条</p>
+              <div class="seg" role="group" aria-label="出勤筛选" :data-selected="absenceOnly ? 0 : 1">
+                <button class="seg-btn" :class="{ active: absenceOnly }" :aria-pressed="absenceOnly" @click="absenceOnly = true">缺勤</button>
+                <button class="seg-btn" :class="{ active: !absenceOnly }" :aria-pressed="!absenceOnly" @click="absenceOnly = false">全部记录</button>
               </div>
-
-              <div class="seg" role="group" aria-label="出勤筛选">
-                <button type="button" class="seg-btn" :class="{ active: absenceOnly }" :aria-pressed="absenceOnly" @click="absenceOnly = true">缺勤</button>
-                <button type="button" class="seg-btn" :class="{ active: !absenceOnly }" :aria-pressed="!absenceOnly" @click="absenceOnly = false">全部记录</button>
-              </div>
-
               <div v-if="!absenceOnly && attendancePageCount > 1" class="att-pager" role="group" aria-label="出勤记录分页">
                 <button type="button" class="btn btn-soft" :disabled="attendancePage === 1" @click="attendancePage--">上一页</button>
                 <span class="att-page-count" role="status">第 {{ attendancePage }} / {{ attendancePageCount }} 页</span>
@@ -2282,6 +2169,7 @@ onBeforeUnmount(() => {
 
               <div
                 v-if="visibleAttendance.length"
+                :key="attendance.viewTerm + Number(absenceOnly) + attendancePage"
                 ref="attendanceList"
                 class="course-list"
                 :class="{ 'att-paged-list': !absenceOnly }"
@@ -2293,18 +2181,19 @@ onBeforeUnmount(() => {
                   v-for="row in visibleAttendance"
                   :key="row.id"
                   type="button"
-                  class="course-card att-card"
+                  class="course-card att-card" :aria-expanded="openAttendanceId === row.id"
                   :class="{ 'is-alert': row.kind === 'confirmed_absence', open: openAttendanceId === row.id }"
                   @click="openAttendanceId = openAttendanceId === row.id ? '' : row.id"
                 >
                   <span class="cc-body">
                     <span class="cc-name att-name">{{ row.title || "—" }}</span>
                     <span class="cc-meta">{{ row.date }} · {{ row.time || "—" }}</span>
-                    <span v-if="openAttendanceId === row.id" class="att-detail">{{ row.detail }}</span>
+                    <span class="expand" :class="{expanded:openAttendanceId === row.id}" :aria-hidden="openAttendanceId !== row.id">
+                      <span><span class="att-detail">{{ row.detail }}</span></span>
+                    </span>
                   </span>
-                  <span class="cc-tag" :class="{ 'cc-tag-warn': row.kind === 'pending' || row.kind === 'unknown', 'cc-tag-alert': row.kind === 'confirmed_absence' }">
-                    {{ row.status || "—" }}
-                  </span>
+                  <span class="cc-tag" :class="recordTone(row)">{{ recordLabel(row) }}</span>
+                  <AppIcon name="down" class="row-arrow" :size="16" />
                 </button>
               </div>
               <div v-else class="state-card">
@@ -2316,27 +2205,6 @@ onBeforeUnmount(() => {
             </section>
           </div>
 
-          <div
-            class="tab-pane-host"
-            :class="{ active: tab === 'duifene' }"
-            :style="{ transform: paneTransform('duifene') }"
-            :aria-hidden="tab !== 'duifene'"
-            :inert="tab !== 'duifene'"
-          >
-            <DuifenePane
-              :state="duifene"
-              :active="tab === 'duifene'"
-              @login="duifeneLogin"
-              @logout="duifeneLogout"
-              @refresh-courses="duifeneRefreshCourses"
-              :choose-course="duifeneSelect"
-              @select="duifeneSelect"
-              @clear-records="duifeneClearRecords"
-              @start="duifeneStart"
-              @stop="duifeneStop"
-              @web-password="duifeneWebPassword"
-            />
-          </div>
         </div>
 
         <!-- 移动端浮动 Dock：独立滑动胶囊，快速连点以最后一次为准 -->
@@ -2347,79 +2215,26 @@ onBeforeUnmount(() => {
           aria-label="主导航"
         >
           <span class="dock-capsule" aria-hidden="true" />
-          <button
-            type="button"
-            class="dock-tab"
-            :class="{ active: tab === 'today' }"
-            :aria-current="tab === 'today' ? 'page' : undefined"
-            @click="switchTab('today')"
-          >
-            <span class="ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="8.2" />
-                <path d="M12 7.6V12l3 1.8" />
-              </svg>
-            </span>
-            <span>今日</span>
-          </button>
-          <button
-            type="button"
-            class="dock-tab"
-            :class="{ active: tab === 'schedule' }"
-            :aria-current="tab === 'schedule' ? 'page' : undefined"
-            @click="switchTab('schedule')"
-          >
-            <span class="ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3.2" y="4.4" width="17.6" height="16.2" rx="3" />
-                <path d="M3.2 9.4h17.6M8.2 2.6v3.6M15.8 2.6v3.6" />
-                <path d="M7.4 13h3v3h-3zM13.6 13h3v3h-3z" />
-              </svg>
-            </span>
-            <span>课表</span>
-          </button>
-          <button
-            type="button"
-            class="dock-tab"
-            :class="{ active: tab === 'attendance' }"
-            :aria-current="tab === 'attendance' ? 'page' : undefined"
-            @click="switchTab('attendance')"
-          >
-            <span class="ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M8 4.5h8" />
-                <rect x="5" y="3.2" width="14" height="17.6" rx="3" />
-                <path d="M8.2 10.2h7.6M8.2 14h7.6M8.2 17.2h4.4" />
-              </svg>
-            </span>
-            <span>出勤</span>
-          </button>
-          <button
-            type="button"
-            class="dock-tab"
-            :class="{ active: tab === 'duifene' }"
-            :aria-current="tab === 'duifene' ? 'page' : undefined"
-            @click="switchTab('duifene')"
-          >
-            <span class="ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="8.2" />
-                <path d="M8.2 12.2l2.4 2.4 5.2-5.4" />
-              </svg>
-            </span>
-            <span>对分易</span>
-          </button>
+          <button v-for="item in TABS" :key="item.id" type="button" class="dock-tab"
+          :class="{ active: tab === item.id }" :aria-current="tab === item.id ? 'page' : undefined" @click="switchTab(item.id)">
+          <AppIcon :name="item.id" :size="23"/><span>{{ item.title }}</span>
+        </button>
         </nav>
       </div>
 
       <Teleport to="body">
+        <Transition name="query">
+          <AcademicQuery v-if="queryPage" ref="queryPanel" :kind="queryPage" :term="snap.term" :tick="clockTick"
+            @close="queryPage = null" />
+        </Transition>
+        <Transition name="detail" v-bind="detailTransition()">
         <div v-if="selected" class="sheet-root" @click.self="closeCourse">
           <div class="sheet-mask" @click="closeCourse" />
           <div class="sheet-panel" @click.stop role="dialog" aria-modal="true" :aria-label="selected.name">
             <div class="sheet-handle" />
             <h2 class="sheet-title">{{ selected.name }}</h2>
             <p class="sheet-sub">
-              周{{ WEEKDAY[selected.weekday] }} · {{ selected.startTime }}–{{ selected.endTime }}
+              周{{ WEEKDAY[selected.weekday] }} · {{ courseMinutes(selected) ? selected.startTime + "–" + selected.endTime : "时间待核对" }}
             </p>
             <div class="sheet-rows">
               <div class="sheet-row"><span class="k">教师</span><span class="v">{{ selected.teacher || "—" }}</span></div>
@@ -2429,11 +2244,11 @@ onBeforeUnmount(() => {
                 <span class="v">{{ selected.sectionLabel || `第${selected.start}-${selected.end}节` }}</span>
               </div>
               <div class="sheet-row"><span class="k">周次</span><span class="v">{{ weeksDisplay(selected.weeks) }}</span></div>
-              <div class="sheet-row"><span class="k">时间</span><span class="v num">{{ selected.timeLabel || `${selected.startTime}–${selected.endTime}` }}</span></div>
             </div>
             <button type="button" class="sheet-close" @click="closeCourse">关闭</button>
           </div>
         </div>
+        </Transition>
       </Teleport>
 
       <Teleport to="body">
@@ -2507,7 +2322,7 @@ onBeforeUnmount(() => {
           </div>
         </Transition>
 
-        <Transition name="settings-panel">
+        <Transition name="settings-panel" :duration="reducedMotion.matches ? 0 : 280">
           <div v-if="settingsPage" class="settings-root" @click.self="closeSettingsPage">
             <div class="settings-mask" @click="closeSettingsPage" />
             <div class="settings-panel" @click.stop role="dialog" aria-modal="true" :aria-label="settingsPageTitle">
@@ -2551,7 +2366,21 @@ onBeforeUnmount(() => {
                     {{ syncing ? (snap.syncStage || "同步中…") : (snap.syncButtonLabel || "登录并同步") }}
                   </button>
                   <p v-if="attendance.storageWarning" class="tip">这台设备暂时没法安全保存登录，重启后需要重新登录。</p>
-                  <p class="tip">缺登录时会依次打开教务和教学辅助系统的官网。同步数据只更新课表和出勤，不会更新 App。</p>
+                  <p class="tip">根据登录状态打开学校认证页，分别同步课表和出勤记录。</p>
+                  <div v-if="canClearAcademic" class="card">
+                    <h3 class="card-title">成绩和考试缓存</h3>
+                    <p class="card-desc">按学期加密保存在本机，只有点查询页右上角刷新才会更新。清除后需要联网重新查询。</p>
+                    <div class="cache-actions" aria-live="polite">
+                      <template v-if="cacheAction === 'confirm'">
+                        <button class="inline-link" @click="cacheAction='idle'">取消</button>
+                        <button class="inline-link danger" @click="clearAcademicCache">确认清除所有学期</button>
+                      </template>
+                      <span v-else-if="cacheAction==='cleared'" class="tip">已清除本地成绩和考试记录</span>
+                      <button v-else class="inline-link" :disabled="cacheAction==='clearing'" @click="cacheAction='confirm'">
+                        {{ cacheAction==='failed' ? '清除失败，重试' : cacheAction==='clearing' ? '正在清除…' : '清除查询缓存' }}
+                      </button>
+                    </div>
+                  </div>
                 </template>
 
                 <!-- 外观 -->
@@ -2559,7 +2388,7 @@ onBeforeUnmount(() => {
                   <div class="card">
                     <h3 class="card-title">主题</h3>
                     <p class="card-desc">选择浅色、深色，或跟随手机系统。</p>
-                    <div class="seg" role="group" aria-label="主题模式">
+                    <div class="seg modes" role="group" aria-label="主题模式" :data-selected="THEME_OPTIONS.findIndex(opt => opt.id === themeMode)">
                       <button
                         v-for="opt in THEME_OPTIONS"
                         :key="opt.id"
@@ -2613,6 +2442,7 @@ onBeforeUnmount(() => {
                       <span class="k">当前来源</span>
                       <span class="v">{{ snap.termStartSource === "CALIBRATED" ? "用户校准" : "按月份推算" }}</span>
                     </div>
+                    <p v-if="message" role="status" class="tip">{{ message }}</p>
                     <input v-model="termStartInput" class="input" type="date" />
                     <button type="button" class="btn btn-soft" @click="saveTermStart">保存校历起点</button>
                     <button type="button" class="btn btn-plain" @click="resetTermStart">恢复按月份推算</button>
@@ -2648,7 +2478,7 @@ onBeforeUnmount(() => {
                 <template v-else>
                   <div class="card">
                     <h3 class="card-title">SZTU教务</h3>
-                    <div class="kv"><span class="k">版本</span><span class="v">{{ snap.version || ota.localVersionName || "2.1.0" }}</span></div>
+                    <div class="kv"><span class="k">版本</span><span class="v">{{ snap.version || ota.localVersionName || "—" }}</span></div>
                     <div class="kv"><span class="k">学期</span><span class="v">{{ snap.term || "—" }}</span></div>
                     <div class="kv"><span class="k">上次同步</span><span class="v">{{ syncedText }}</span></div>
                   </div>
@@ -2669,7 +2499,7 @@ onBeforeUnmount(() => {
                       <span v-if="ota.changelog"> · {{ ota.changelog }}</span>
                     </p>
                     <p v-else-if="ota.error" class="card-desc err">{{ ota.error }}</p>
-                    <p v-else class="card-desc">当前已是最新，或尚未检查。这里的检查更新只看 App 版本，不会同步课表或出勤。</p>
+                    <p v-else class="card-desc">检查是否有可用的新版本。</p>
                     <div v-if="ota.downloading" class="ota-progress">
                       <div class="ota-bar" :style="{ width: `${Math.max(ota.progress, 3)}%` }" />
                       <span>下载中 {{ ota.progress }}%（若长时间不动请用浏览器）</span>
@@ -2693,7 +2523,7 @@ onBeforeUnmount(() => {
                     </button>
                   </div>
                   <p class="tip">
-                    深圳技术大学教务集成：官方 SSO 登录 + 课表同步 + 桌面小组件。非本周时课表页右下角可一键返回本周。
+                    深圳技术大学课表与教务查询工具。数据以学校教务系统为准。
                   </p>
                 </template>
               </div>

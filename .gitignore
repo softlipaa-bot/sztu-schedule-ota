@@ -34,3 +34,8 @@ local.properties
 users.json
 backups/
 qa/
+/.backup-*/
+/预览/
+/ota/public/
+*.p12
+*.idsig

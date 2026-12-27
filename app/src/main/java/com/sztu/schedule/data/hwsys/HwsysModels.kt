@@ -17,9 +17,9 @@ import java.util.Base64
 /**
  * 教学辅助系统（hwsys）只读契约。
  *
- * 2026-11-09 对照线上页面 https://acm.sztu.edu.cn:40130/hwsys/home
+ * 2026-11-09 对照线上页面 https://eduhub.sztu.edu.cn/hwsys/home
  * 及其前端资源（MyAttendance、term_util、auth_session、util）核对：
- * - GET /api/signin_my_attendance?query={"param":{"date_start","date_end"}}
+ * - GET /api/v1/signin-my-attendance?query={"param":{"date_start","date_end"}}
  * - 未登录实响应：{"status_code":401,"detail":"请先登录","data":null}
  * - 官方状态：0 未签、10 已签、20 请假、30 免听、40 迟到。页面没有「缺勤」这个词，
  *   统计桶名叫 absent，对应的就是 0「未签」。
@@ -27,13 +27,12 @@ import java.util.Base64
  * - term_util 里的 9/1、2/1、7/15 只是前端猜当前学期用的日期，不能当成校历。
  */
 object HwsysUrls {
-    const val API_ORIGIN = "https://acm.sztu.edu.cn:40130"
-    const val API_BASE = "$API_ORIGIN/api"
-    const val ATTENDANCE = "$API_BASE/signin_my_attendance"
-    const val SSO_CALLBACK = "$API_BASE/sso_callback"
+    const val API_ORIGIN = "https://eduhub.sztu.edu.cn"
+    const val API_BASE = "$API_ORIGIN/api/v1"
+    const val ATTENDANCE = "$API_BASE/signin-my-attendance"
     const val TOKEN = "$API_BASE/token"
-    const val SSO_START = "https://acm.sztu.edu.cn/sso/ssologin?sclient_id=hwsys"
-    const val HOME = "https://acm.sztu.edu.cn:40130/hwsys/home"
+    const val SSO_START = "https://cpc.sztu.edu.cn/sso/ssologin?sclient_id=hwsys"
+    const val HOME = "https://eduhub.sztu.edu.cn/hwsys/home"
 
     /** 单段日期不超过官网学生端「近半年」窗口，避免一次请求被服务端截断。 */
     const val MAX_SEGMENT_DAYS = 180
@@ -167,20 +166,15 @@ fun isJwxtPage(url: String?): Boolean {
     return host == "jwxt.sztu.edu.cn"
 }
 
-/**
- * 只在 ACM 的 HTTPS 443 / 40130 上识别令牌。
- * 其它学校域名可以在登录过程中出现，但不能从那里取 ACM 会话。
- */
-fun isAcmTokenCarrier(url: String?): Boolean {
+/** 只允许教学辅助系统正式回调所在的 HTTPS 来源。 */
+fun isHwsysSessionPage(url: String?): Boolean {
     val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
-    if (!uri.scheme.equals("https", ignoreCase = true)) return false
-    if (uri.host?.lowercase() != "acm.sztu.edu.cn") return false
-    val port = uri.port
-    return port == -1 || port == 443 || port == 40130
+    return uri.scheme.equals("https", true) && uri.host.equals("eduhub.sztu.edu.cn", true) &&
+        uri.rawUserInfo == null && (uri.port == -1 || uri.port == 443)
 }
 
 fun isHwsysAppUrl(url: String?): Boolean {
-    if (!isAcmTokenCarrier(url)) return false
+    if (!isHwsysSessionPage(url)) return false
     val path = runCatching { java.net.URI(url).path }.getOrNull().orEmpty()
     return path.startsWith("/hwsys")
 }
@@ -737,14 +731,15 @@ fun parseTokenBundle(body: String?): TokenBundle? {
         return null
     }
     if (obj.optInt("status_code", 0) != 200) return null
-    val access = obj.optString("access_token").trim()
+    val payload = obj.optJSONObject("data") ?: obj
+    val access = payload.optString("access_token").trim()
     if (jwtExpiryEpochMs(access) == null) return null
-    val user = obj.optJSONObject("userx") ?: obj.optJSONObject("user")
+    val user = payload.optJSONObject("userx") ?: payload.optJSONObject("user")
     val key = user?.optString("userx_key").orEmpty().trim()
     if (key.isEmpty()) return null
     return TokenBundle(
         accessToken = access,
-        refreshToken = obj.optString("refresh_token").trim(),
+        refreshToken = payload.optString("refresh_token").trim(),
         userKey = key,
         userName = user?.optString("name").orEmpty().trim(),
     )

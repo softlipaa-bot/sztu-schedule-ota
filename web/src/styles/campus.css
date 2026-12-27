@@ -1,0 +1,204 @@
+/* 三个主页面 */
+svg, .cc-tag, .done-text { flex: none }
+button:disabled { cursor: default; opacity: .55 }
+button, input, select { touch-action: manipulation }
+body { overflow: hidden }
+:is(button, [role="button"]):not(:disabled, .record, .exam-next):active { opacity: .78 }
+.num, .cc-time, .head-date, .score, .metrics, .exam-date, .hero-line, .timetable {
+  font-family: "Segoe UI", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.head-date { line-height: 1.26; letter-spacing: -.03em }
+.weekday { margin-left: 11px; font-size: 17px; letter-spacing: 0 }
+.head-sub, .cc-meta { white-space: pre; font-size: 13px }
+.head-actions { background: var(--card); border-radius: var(--r-pill); padding: 0; gap: 1px; box-shadow: var(--shadow-card); margin-top: 3px }
+.head-actions::before { content: ""; height: 18px; border-left: 1px solid var(--line-strong); order: 1 }
+.head-actions .gear { order: 2 }
+.icon-btn { border-radius: var(--r-pill) }
+.has-bg .top-bar, .has-bg .section-head, .has-bg .latest h2 {
+  background: color-mix(in srgb, var(--page) 92%, transparent);
+}
+.has-bg .section-head,.has-bg .latest h2 { border-radius: var(--r-sm); padding-inline: 10px }
+.today-scroll, .attendance-pane {
+  display: flex; flex-direction: column; overflow: hidden auto; gap: 13px;
+  padding: 1px var(--page-pad) 6px; scrollbar-width: none; overscroll-behavior: contain;
+}
+.today-pane, .attendance-pane { bottom: var(--space) }
+.tone-6 { --tone-bg: var(--tone-6-bg); --tone-accent: var(--tone-6-accent) }
+.today-scroll { flex: 1; min-height: 0 }
+.today-scroll > *, .attendance-pane > * { flex: none; min-width: 0 }
+.hero, .blue-card {
+  position: relative; overflow: hidden; background: var(--sky); border-radius: var(--r-xl);
+  color: var(--on-sky); box-shadow: var(--shadow-hero); isolation: isolate;
+}
+.hero { padding: 18px 20px; min-height: 168px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px }
+.campus-art { position: absolute; z-index: -2; height: 100%; width: auto; max-width: 60%; right: -1px; bottom: 0 }
+.hero::before {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 25%, var(--hero-fade) 54%, transparent 79%);
+  z-index: -1;
+}
+.hero-top, .hero-status, .hero-line, .section-head, .inline-link, .shortcut, .course-card, .att-summary,
+.att-toolbar, .att-result, .att-pager, .range-toggle, .pick-term, .week-bar { display: flex; align-items: center }
+.hero-top { gap: 10px; font-size: 12px; font-weight: 500; flex-wrap: wrap }
+.hero-status { gap: 6px; font-weight: 650; padding: 4px 10px; background: var(--sheen); border-radius: var(--r-pill) }
+.hero-status i { background: currentColor; width: 6px; height: 6px; border-radius: 50% }
+.hero:has(.class-progress) .hero-status i { background: var(--live) }
+.hero-title { margin: 10px 0 7px; font-size: var(--fs-hero); font-weight: 750; line-height: 1.33; max-width: 74%; overflow-wrap: anywhere; text-wrap: pretty }
+.hero-line { font-size: 13px; line-height: 1.5; gap: 6px; margin-top: 4px; white-space: pre-wrap; font-weight: 500; max-width: 75%; overflow-wrap: anywhere }
+.hero-line span { margin-left: 3px; font-size: 12px }
+.hero-meta { max-width: 68%; line-height: 1.6; overflow-wrap: anywhere; font-size: 13px }
+.class-progress { height: 4px; background: var(--sheen); border-radius: var(--r-pill); overflow: hidden }
+.class-progress i { display: block; height: 100%; border-radius: inherit; background: var(--on-sky) }
+.home-banner { padding: 11px 12px; border-radius: var(--r-md); font-size: 12px; display: flex; align-items: center; gap: 8px; background: var(--warn-soft); color: var(--warn); overflow-wrap: anywhere }
+.hb-title { margin-right: 4px }
+.tone-error { background: var(--danger-soft); color: var(--danger) }
+.shortcuts, .course-list, .att-summary, .att-head, .state-card, .record-list, .summary-strip {
+  background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-card);
+}
+.shortcuts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); position: relative }
+.shortcuts::after { content: ""; position: absolute; left: 50%; top: 24%; bottom: 24%; width: 1px; background: var(--line) }
+.shortcut { padding: 14px 16px; gap: 10px; font-size: 15px; font-weight: 660; text-align: left; border-radius: var(--r-lg) }
+.shortcut-icon, .att-symbol { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--primary-soft); color: var(--primary-text) }
+.shortcut:last-child .shortcut-icon { background: var(--violet-soft); color: var(--violet) }
+.shortcut > svg, .row-arrow { color: var(--muted-icon); margin-left: auto }
+.section-head, .att-toolbar, .att-pager { justify-content: space-between; gap: 8px }
+.section-head { min-height: 44px }
+.section-title { font-size: var(--fs-h2); font-weight: 700; display: flex; align-items: center; gap: 8px }
+.total { font-size: 12px; color: var(--text-2); background: var(--block-strong); padding: 2px 7px; border-radius: var(--r-pill) }
+.inline-link { min-height: var(--tap); font-size: 13px; gap: 3px; font-weight: 550; color: var(--primary-text) }
+.course-list { padding: 2px 15px; overflow: hidden }
+.course-card, .att-summary { width: 100%; padding: 0; min-height: 67px; text-align: left; gap: 9px; position: relative }
+.course-card + .course-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line) }
+.agenda .course-card::before { left: 78px }
+.cc-time, .cc-body { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; justify-content: center; min-width: 0 }
+.cc-time { font-size: 16px; font-weight: 700; line-height: 1.3; flex: 0 0 47px; letter-spacing: -.025em }
+.dur, .done-text { font-weight: 400; font-size: 12px; color: var(--text-3); letter-spacing: 0 }
+.cc-rule { flex: 0 0 14px; align-self: stretch; display: grid; place-items: center; position: relative }
+.cc-rule::before { position: absolute; content: ""; width: 1px; inset-block: 0; background: var(--line-strong) }
+.course-card:first-child .cc-rule::before { top: 50% }
+.course-card:last-child .cc-rule::before { bottom: 50% }
+.cc-rule i { z-index: 1; width: 9px; height: 9px; border-radius: var(--r-pill); background: var(--card); border: 2px solid var(--muted-icon); box-shadow: 0 0 0 3px var(--card) }
+.is-done .cc-rule i { background: var(--muted-icon) }
+:is(.is-live,.is-next) .cc-rule i { background: var(--primary); border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-soft) }
+.is-done .cc-time, .is-done .cc-name { color: var(--text-2) }
+:is(.is-live,.is-next) :is(.cc-time,.cc-name) { color: var(--primary-text) }
+.cc-body { flex: 1; padding-block: 11px }
+.cc-name { font-size: 15px; font-weight: 670; line-height: 1.45; overflow-wrap: anywhere }
+.cc-meta { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; max-width: 100% }
+.cc-tag { font-size: 11px; border-radius: 7px; padding: 4px 7px; background: var(--primary-soft); color: var(--primary-text); font-weight: 600 }
+.cc-tag-warn { background: var(--warn-soft); color: var(--warn) }
+.cc-tag-alert { background: var(--danger-soft); color: var(--danger) }
+.cc-tag-ok { background: var(--success-soft); color: var(--success) }
+.latest h2 { margin: 3px 0 10px }
+.att-summary { padding: 0 15px; gap: 11px }
+.att-symbol { border-radius: 50% }
+.att-head { padding: 14px 16px }
+.pick-term { position: relative; min-width: 0; font-size: 14px; font-weight: 600 }
+.pick-term select { cursor: pointer; padding: 0 23px 0 0; appearance: none; background: transparent; border: none; min-width: 0; min-height: var(--tap); text-overflow: ellipsis }
+.pick-term svg { position: absolute; right: 1px; pointer-events: none }
+.pick-term option { background: var(--card); color: var(--text) }
+.att-toolbar button, .att-pager button { width: auto; min-height: var(--tap); padding-inline: 12px; flex: none; border-radius: 12px }
+.att-result { flex-wrap: wrap; margin-top: 15px; gap: 7px }
+.att-count { font-size: 21px; font-weight: 700 }
+.is-alert .cc-name, .att-count.is-alert, .error-line { color: var(--danger) }
+.range-toggle { color: var(--text-2); gap: 5px; width: 100%; min-height: var(--tap); text-align: left; font-size: 12px; flex-wrap: wrap }
+.range-toggle span { color: var(--primary-text); margin-left: auto }
+.att-range-edit { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding-block: 10px }
+.att-range-edit input { width: 100%; background: var(--block); padding: 6px; margin-top: 6px; border-radius: 10px; min-height: 44px }
+.att-range-edit label, .att-page-count { font-size: 12px; color: var(--text-2) }
+.att-range-edit :is(button,p) { grid-column: 1 / -1 }
+.att-detail { font-size: 13px; margin-top: 8px; color: var(--text-2); overflow-wrap: anywhere }
+.att-card.open .row-arrow, .range-toggle[aria-expanded=true] svg:last-child { transform: rotate(180deg) }
+.att-paged-list { overflow-y: auto; max-height: max(272px, calc(100dvh - 460px - var(--safe-bottom) - var(--safe-top))); scrollbar-width: thin }
+.state-card { padding: 28px 16px; text-align: center }
+.state-title { font-weight: 650; font-size: 16px }
+.state-desc { color: var(--text-2); font-size: 13px; margin-top: 6px; line-height: 1.6 }
+.sheet-panel { max-height: calc(96dvh - var(--safe-top)); overflow: auto; overscroll-behavior: contain }
+.sheet-row .k { flex-basis: 75px }
+.sheet-row { background: transparent; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.sheet-row .v { text-align: right; font-weight: 500 }
+.sheet-rows { gap: 0 }
+.sheet-close { background: var(--primary-soft); color: var(--primary-text) }
+.seg-btn { min-height: 44px }
+
+/* 固定在周课表下方，不随课程纵向滚动。 */
+.agenda-empty { min-height: 78px; display: flex; gap: 11px; align-items: center }
+.agenda-empty .cc-meta { white-space: pre-wrap; overflow-wrap: anywhere }
+.agenda { animation: reveal .22s var(--enter) }
+.week-pick { position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; height: 44px; min-width: 92px }
+.week-pick select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer }
+.week-pick:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; border-radius: var(--r-sm) }
+.week-bar { flex: none; min-height: 44px; margin: 10px var(--page-pad) 0; gap: 10px; position: relative; justify-content: center }
+.week-btn, .return-today { display: grid; place-items: center; min-width: 44px; height: 44px; border-radius: var(--r-md); color: var(--text); background: var(--card); box-shadow: var(--shadow-card) }
+.week-btn { flex: 0 0 44px }
+.week-label { font-size: 17px; min-width: 58px; text-align: center }
+.return-today { position: absolute; right: 0; font-size: 12px; font-weight: 600; padding: 0 10px; background: var(--primary-soft); color: var(--primary-text) }
+.schedule-pane { padding-bottom: var(--space) }
+.grid-outer { padding: 0 8px }
+.grid-wrap { background: var(--card); border-radius: var(--r-lg); box-shadow: var(--shadow-card) }
+.timetable { display: grid; width: 100%; position: relative }
+.cell { border-bottom: 1px solid var(--line) }
+.slot { border-left: 1px solid var(--line) }
+.day-head, .side, .corner { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: var(--card) }
+.day-head, .corner { position: sticky; top: 0; z-index: 3; font-size: 11px; color: var(--text-2); line-height: 1.2 }
+.date { font-weight: 680; font-size: 14px; color: var(--text); display: grid; place-items: center; min-width: 23px; height: 23px; border-radius: 10px }
+.day-head.is-today .date { color: var(--btn-ink); background: var(--btn-bg) }
+.day-head.is-today .wd { color: var(--primary-text); font-weight: 660 }
+.weekdaySlot { background: color-mix(in srgb, var(--primary-soft) 45%, transparent) }
+.sec-n { font-size: 12px; font-weight: 700; line-height: 1.1 }
+.sec-t { font-size: 9px; color: var(--text-3); line-height: 1.1 }
+.course {
+  position: relative; z-index: 1; margin: 2px 1.5px; padding: 6px 2.5px 2px; text-align: center; border-radius: 8px; overflow: hidden;
+  color: var(--tone-accent); background: var(--tone-bg); display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+}
+.course .cname, .course .cmeta { overflow: hidden; width: 100%; font-size: clamp(10px,2.85vw,13px); line-height: 1.28; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-weight: 700; word-break: break-all; flex: none }
+.course .cmeta { font-size: clamp(8.5px,2.35vw,12px); font-weight: 500; -webkit-line-clamp: 2; line-height: 1.2 }
+.course.is-today { box-shadow: inset 0 0 0 1.8px var(--primary) }
+.compact .cname { -webkit-line-clamp: 2 }
+.course .cteacher, .course.compact .cmeta { display: none }
+.empty-hint, .pane-empty { position: absolute; left: 50%; top: 42%; transform: translate(-50%,-50%); text-align: center; background: var(--card); padding: 18px; width: 70%; border-radius: var(--r-lg); box-shadow: var(--shadow-float); font-weight: 650 }
+.empty-hint .sub { color: var(--text-2); font-weight: 400; margin-top: 4px }
+@media (max-width: 365px) {
+  :root { --page-pad: 12px; --fs-hero: 21px }
+  .hero { padding-inline: 15px }
+  .shortcut { padding: 11px 10px; gap: 7px; font-size: 14px }
+  .time-line { max-width: 82% }
+  .course-card { gap: 6px }
+  .course-list { padding-inline: 11px }
+  .cc-name { font-size: 14px }
+  .att-head { padding-inline: 10px }
+  .course { padding: 4px 2px; margin-inline: 1px }
+  .cc-tag { padding: 4px 5px }
+  .att-summary { padding-inline: 10px; gap: 7px }
+  .att-summary .cc-meta { font-size: 10px }
+}
+@media (max-width: 379px) {
+  .week-bar { gap: 6px }
+  .week-pick { min-width: 84px }
+  .return-today { padding-inline: 6px }
+}
+@media (max-width: 355px) {
+  .return-today .back-prefix { display: none }
+}
+@media (min-width: 600px) {
+  .course { padding: 7px; align-items: center; text-align: center }
+  .course:not(.compact) .cteacher { display: block }
+  .today-scroll,.attendance-pane { padding-inline: max(var(--page-pad), (100% - 660px) / 2) }
+  .hero { min-height: 195px }
+}
+@media (min-width: 1000px) {
+  :root { --space: calc(23px + var(--safe-bottom)); --page-pad: 26px }
+  .top-bar { padding-top: calc(24px + var(--safe-top)); padding-bottom: 22px }
+  .today-scroll { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.08fr); gap: 18px 24px; align-items: start; align-content: start; padding-inline: 26px; grid-auto-rows: min-content }
+  .today-scroll > * { grid-column: 1 }
+  .today-right { grid-column: 2; grid-row: 1 / span 4 }
+  .section-head { margin: -4px 0 4px }
+  .grid-outer { padding-inline: var(--page-pad) }
+  .sheet-root { align-items: center }
+  .sheet-panel { border-radius: var(--r-xl) }
+  .attendance-pane { padding-inline: max(var(--page-pad), (100% - 850px) / 2) }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plane { animation: none }
+  .query-enter-active,.query-leave-active { transition-duration: 0s }
+}

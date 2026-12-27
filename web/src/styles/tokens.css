@@ -1,55 +1,42 @@
-/*
- * SZTU教务 — 语义化设计令牌（FlClash 风格）
- *
- * 唯一颜色/圆角/间距/字级来源。组件里不要再写十六进制色值：
- * 需要新颜色时先在这里补一个语义变量，再在 app.css / 组件里引用。
- *
- * 主题切换靠 <html data-theme="light|dark">，由 src/lib/theme.ts 维护。
- * 同时切 .dark 类，保证 @nuxt/ui 的 Portal / 弹层跟随同一主题。
- */
-
+/* SZTU 教务 · 两套主题共享语义令牌。 */
 :root {
-  /* ---------- 表面层级（浅色：page → card → block） ---------- */
-  --page: #f2f1f5;
-  --card: #fffcfe;
-  --block: #efedf2;
-  --block-strong: #e7e4ec;
-
-  /* ---------- 文字 ---------- */
-  --text: #20232b;
-  --text-2: #626674;
-  /* 小字/次要说明：白卡上仍须达 4.5:1（#70747f ≈ 4.6:1），不要用更浅的灰 */
-  --text-3: #70747f;
-
-  /* ---------- 主色 ---------- */
-  --primary: #087fff;
-  --primary-soft: #e3edff;
-  --primary-ink: #ffffff; /* 主色块上的文字 */
-  --primary-hover: #0169da;
-  /* 浅底上的主色文字：比装饰蓝更深，保证小字可读（#0a5fc4 ≈ 5.2:1） */
-  --primary-text: #0a5fc4;
-  /* 实心主按钮：白字需要更深的底（#0066cc ≈ 5.6:1），装饰蓝不变 */
-  --btn-bg: #0066cc;
-  --btn-ink: #ffffff;
-
-  /* ---------- 状态色 ---------- */
-  --success: #157f4a;
-  --success-soft: #dff3e7;
-  --warn: #8a5a12;
-  --warn-soft: #fff3dc;
-  --danger: #b42318;
-  --danger-soft: #fde8e6;
-
-  /* ---------- 线与阴影 ---------- */
-  --line: rgb(32 35 43 / 8%);
-  --line-strong: rgb(32 35 43 / 14%);
-  --shadow-card: 0 2px 6px rgb(30 25 40 / 4%), 0 12px 28px -10px rgb(30 25 40 / 12%);
-  --shadow-float: 0 6px 16px rgb(30 25 40 / 8%), 0 20px 44px -16px rgb(30 25 40 / 18%);
-  --shadow-badge: 0 6px 14px rgb(8 127 255 / 26%), 0 2px 4px rgb(8 127 255 / 18%);
-
+  --page: #f4f7fc;
+  --card: #ffffff;
+  --block: #edf2f9;
+  --block-strong: #dfe8f4;
+  --text: #14223b;
+  --text-2: #586981;
+  --text-3: #65748b;
+  --muted-icon: #93a3ba;
+  --primary: #2368f4;
+  --primary-soft: #eaf2ff;
+  --primary-ink: #ffffff;
+  --primary-text: #185adc;
+  --btn-bg: #215eef;
+  --btn-ink: #fff;
+  --success: #087557;
+  --success-soft: #def7ed;
+  --warn: #975500;
+  --warn-soft: #fff2d8;
+  --danger: #ba333d;
+  --danger-soft: #ffebee;
+  --violet: #6950da;
+  --violet-soft: #efebff;
+  --line: rgb(42 75 124 / 9%);
+  --line-strong: rgb(42 75 124 / 16%);
+  --shadow-card: 0 2px 6px rgb(23 54 113 / 3%), 0 0 0 1px rgb(23 54 113 / 3%);
+  --shadow-float: 0 4px 18px rgb(35 64 111 / 10%), 0 1px 4px rgb(35 64 111 / 5%);
+  --shadow-hero: 0 7px 17px -7px rgb(21 84 204 / 34%);
+  --query-blue: linear-gradient(118deg,#164ed7,#2d70ea 80%,#3679ec);
+  --sky: linear-gradient(113deg,#154edc 0%,#2769ef 52%,#6ab7ff 100%);
+  --on-sky: #fff;
+  --sheen: rgb(255 255 255 / 18%);
+  --live: #81ffd7;
+  --veil: rgb(16 31 61 / 34%);
+  --space: calc(88px + var(--safe-bottom));
   /* ---------- 圆角 ---------- */
-  --r-xl: 32px; /* 主卡 */
-  --r-lg: 20px; /* 内嵌块 */
+  --r-xl: 21px; /* 主卡 */
+  --r-lg: 17px; /* 内嵌块 */
   --r-md: 14px; /* 小块 / 输入 */
   --r-sm: 12px;
   --r-pill: 999px;
@@ -61,16 +48,16 @@
   --tap: 44px;
 
   /* ---------- 字级 ---------- */
-  --fs-title: 28px;
+  --fs-title: 26px;
   --fs-hero: 24px;
-  --fs-h2: 17px;
+  --fs-h2: 18px;
   --fs-body: 14px;
   --fs-small: 12px;
 
   /* ---------- 动效 ---------- */
   --ease: cubic-bezier(0.22, 0.8, 0.28, 1);
-  --dur-capsule: 180ms;
-  --dur-page: 220ms;
+  --dur-capsule: 320ms;
+  --dur-page: 305ms;
 
   /* ---------- 安全区 ----------
      Android 主壳由原生唯一负责系统栏/刘海避让（root 一次性 padding），
@@ -81,18 +68,20 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
-  /* 装饰动画（主卡花形徽章）播放状态：可见 = running，隐藏 = paused */
+  /* 校园纸飞机动画播放状态：可见 = running，隐藏 = paused */
   --deco-play: running;
 
   /* ---------- 课程色带（仅用于区分课块，不承载语义） ---------- */
   --tone-1-bg: #e3edff;
-  --tone-1-accent: #087fff;
+  --tone-1-accent: #144ebf;
   --tone-2-bg: #e6f7ee;
   --tone-2-accent: #157f4a;
   --tone-3-bg: #fdeee6;
-  --tone-3-accent: #c2610d;
+  --tone-3-accent: #99430c;
   --tone-4-bg: #efe9fb;
   --tone-4-accent: #6b4bd6;
+  --tone-6-bg: #e1f5fa;
+  --tone-6-accent: #126679;
   --tone-5-bg: #fdeaf1;
   --tone-5-accent: #b3336b;
 
@@ -108,48 +97,51 @@
 }
 
 :root[data-theme="dark"] {
-  --page: #171411;
-  --card: #282420;
-  --block: #36302b;
-  --block-strong: #413a34;
-
-  --text: #f5f1ec;
-  --text-2: #bdafa3;
-  --text-3: #9b8d81;
-
-  --primary: #ff9e45;
-  --primary-soft: #493523;
-  --primary-ink: #2b1a08; /* 深色主色块上要用深色字 */
-  --primary-hover: #ffb066;
-  /* 深色主色本身对深底已有足够对比，文字直接用主色 */
-  --primary-text: #ff9e45;
-  --btn-bg: #ff9e45;
-  --btn-ink: #2b1a08;
-
-  --success: #79d6a0;
-  --success-soft: #243a2c;
-  --warn: #f0c078;
-  --warn-soft: #3b2e1c;
-  --danger: #ff9c93;
-  --danger-soft: #40231f;
-
-  --line: rgb(245 241 236 / 10%);
-  --line-strong: rgb(245 241 236 / 18%);
-  --shadow-card: 0 2px 6px rgb(0 0 0 / 24%), 0 14px 30px -12px rgb(0 0 0 / 46%);
-  --shadow-float: 0 8px 20px rgb(0 0 0 / 34%), 0 22px 48px -18px rgb(0 0 0 / 52%);
-  --shadow-badge: 0 6px 16px rgb(255 158 69 / 26%), 0 2px 4px rgb(255 158 69 / 18%);
+  --page: #101827;
+  --card: #192438;
+  --block: #223049;
+  --block-strong: #2d3d5b;
+  --text: #eef4ff;
+  --text-2: #b3c1d7;
+  --text-3: #a5b4cd;
+  --muted-icon: #8899b6;
+  --primary: #91b8ff;
+  --primary-soft: #233d69;
+  --primary-ink: #102044;
+  --primary-text: #9cc3ff;
+  --btn-bg: #91b8ff;
+  --btn-ink: #102044;
+  --success: #79e5bf;
+  --success-soft: #123f3c;
+  --warn: #ffce86;
+  --warn-soft: #46361f;
+  --danger: #ffadb4;
+  --danger-soft: #502936;
+  --violet: #c4b6ff;
+  --violet-soft: #342f5a;
+  --line: rgb(215 229 255 / 10%);
+  --line-strong: rgb(215 229 255 / 18%);
+  --shadow-card: 0 1px 8px rgb(0 0 0 / 10%);
+  --shadow-float: 0 4px 22px rgb(0 0 0 / 25%);
+  --shadow-hero: none;
+  --query-blue: linear-gradient(118deg,#173c98,#245cb5);
+  --sky: linear-gradient(115deg,#163d98,#214da9 52%,#336cc7);
+  --veil: rgb(0 6 18 / 56%);
 
   /* 课程色带（深色是重新配置的层级，不是浅色反相） */
-  --tone-1-bg: #3a2c1c;
-  --tone-1-accent: #ffb066;
+  --tone-1-bg: #203e70;
+  --tone-1-accent: #a6c9ff;
   --tone-2-bg: #243a2c;
   --tone-2-accent: #79d6a0;
   --tone-3-bg: #3d2f20;
   --tone-3-accent: #f0a760;
   --tone-4-bg: #2f2b45;
   --tone-4-accent: #b3a1ff;
+  --tone-6-bg: #183d4b;
+  --tone-6-accent: #8cddec;
   --tone-5-bg: #3d2430;
   --tone-5-accent: #ff9ec0;
 
   color-scheme: dark;
 }
+:root { --hero-fade: #2363eeba } :root[data-theme="dark"] { --hero-fade: #214da9bc }

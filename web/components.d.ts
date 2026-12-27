@@ -11,7 +11,9 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    DuifenePane: typeof import('./src/components/DuifenePane.vue')['default']
+    AcademicQuery: typeof import('./src/components/AcademicQuery.vue')['default']
+    AppIcon: typeof import('./src/components/AppIcon.vue')['default']
+    CampusArt: typeof import('./src/components/CampusArt.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     UApp: typeof import('./node_modules/@nuxt/ui/dist/runtime/components/App.vue')['default']

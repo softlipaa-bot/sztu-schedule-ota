@@ -1,70 +1,55 @@
-# SZTU教务 / 深技大课表
+# SZTU 教务 · 深技大课表
 
-当前公开源码版本：**2.3.2**。源码位于本仓库，安装包见 [Releases](https://github.com/softlipaa-bot/sztu-schedule-ota/releases)。
+适用于深圳技术大学学生的 Android 教务客户端。当前版本 **2.4.7**，版本代码 84，支持 Android 8.0 及以上。
+
+[下载 2.4.7 APK](https://github.com/softlipaa-bot/sztu-schedule-ota/releases/download/v2.4.7/sztu-schedule-latest.apk) · [版本说明与校验文件](https://github.com/softlipaa-bot/sztu-schedule-ota/releases/tag/v2.4.7) · [历史版本](https://github.com/softlipaa-bot/sztu-schedule-ota/releases)
+
+## 使用
+
+- **今日**展示当天课表、最近出勤和下一节课。无课时显示下一次已确认的课程。点首页图标即可查成绩和考试安排。
+- **课表**支持左右滑动换周，也可以在表格下方直接选择教学周。点课程查看时间、教师和地点。
+- **出勤**使用教学辅助系统，支持按学期、时间范围和出勤状态查看记录。
+- **设置**提供登录与同步、浅色和深色外观、背景图、教学楼地图、校历起点和版本更新。
+
+### 成绩和考试安排
+
+首次查询需要联网。请在学校统一身份认证页面完成登录。成绩支持按学期和课程筛选、查看汇总与隐藏分数。考试按时间排列，可点开查看考场、座位等已公布信息。
+
+成绩和考试按学期加密保存在本机。再次打开优先读取已保存的结果，不会定时或后台更新。需要新数据时，点查询页右上角的刷新按钮。网络异常时保留上次结果。**考试安排可能调整，考前请主动刷新并以学校通知为准。**
+
+在「设置 → 登录与同步」中可清除成绩和考试缓存。重新进行交互式教务认证后会清理旧查询记录。若设备无法使用安全存储，查询结果仅在当前应用进程内保留。
+
+### 从旧版升级
+
+本次为非强制更新。已安装本仓库发布的旧版时，可直接覆盖安装。2.4.7 已移除对分易及相关监听服务，升级时会清理该模块的独立偏好和通知。课表、教学辅助出勤和桌面小组件仍可使用。
 
 ## 构建
 
-安装 JDK 17+、Android SDK 和 Node.js。配置本机 `local.properties`，运行 `cd web`、`npm ci`、`npm run build`，回到根目录运行 `gradlew.bat assembleDebug`。
+准备 JDK 17 或更高版本、Android SDK 36、Node.js 和 npm。通过本机 `local.properties` 或 `ANDROID_HOME` 指定 Android SDK。以下命令适用于 Windows，在仓库根目录执行。
 
-## 发布说明
+```bat
+cd web
+npm ci
+npm run build
+cd ..
+gradlew.bat assembleDebug
+```
 
-源码来自当前本地工作目录。个人账号数据、签名私钥、本机 SDK 路径、依赖缓存和历史安装包不随源码上传。第三方依赖遵循各自许可证。
+调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。本地构建使用本机签名，签名不一致时无法覆盖安装 GitHub 发布版。
 
-本次 Android 安装包为 Release 构建，沿用已发布版本的签名证书。
+## 测试
+
+Kotlin 单元测试在 Windows 上使用 `tools\run-kotlin-tests.bat`。前端与教务查询回归使用 Python、Playwright 和 Chrome，测试以本地模拟数据运行。
+
+```bat
+set APK=app\build\outputs\apk\debug\app-debug.apk
+python -X utf8 tools\test-web-startup.py --apk %APK%
+python -X utf8 tools\test-web-ui.py --apk %APK%
+python -X utf8 tools\test-academic.py --apk %APK%
+python -X utf8 tools\test-query-cache.py --apk %APK%
+python -X utf8 tools\test-detail-motion.py --apk %APK%
+```
 
 ## 许可证
 
-原创项目代码采用 [MIT License](LICENSE)。第三方代码、依赖及素材的原有权利和许可证继续适用。对分易移植来源见 [第三方声明](third_party/duifene_auto_sign.NOTICE)。
-
-## 原项目说明
-
-# 深技大课表（SZTU教务）
-
-单页课表 App（官方 SSO 登录 → 网页爬取课表）。
-当前版本 **2.3.2（versionCode 70）**，UI 为 FlClash 风格的柔和卡片界面。
-
-2.3.2 修复教务登录失效后的同步超时。首页显示最近一次出勤，查询按钮在有结果时仍可使用，全部记录每页显示 10 条并可滚动。
-
-2.2.1 修正出勤同步跑在主线程上、从而显示「获取失败」的问题。从出勤页同步时先登录教学辅助系统；教务和出勤一边失败不会清掉另一边。学期起止日期在你确认之前会标成待确认。
-
-## 功能
-- 统一认证登录（WebView，官方 SSO）
-- 解析教务课表页并本地缓存（原子写 + 备份兜底）
-- 登录与同步：教务课表和教学辅助出勤各自登录，成功后一起同步
-- 出勤记录：按学期查看，默认只看已确认缺勤
-- 课表背景图（相册选图 → 裁切 → 受限本地端点提供，卡片保持实色可读）
-- 教学楼地图（双指缩放 / 双击缩放）
-- 校历起点校准（影响今日页与周课表）
-- 在线更新（OTA manifest 带 sizeBytes / sha256 校验）
-- 浅色 / 深色 / 跟随系统三态外观，顶部按钮一点即浅↔深切换
-
-## 构建 APK
-```bat
-REM 1) 先构建前端（输出到 app/src/main/assets/www）
-cd web && npm run build && cd ..
-
-REM 2) 再打包
-set ANDROID_HOME=D:\MovedFromC\AppDataLocal\Android\Sdk
-gradlew.bat assembleDebug
-```
-产物：`app\build\outputs\apk\debug\app-debug.apk`
-
-Kotlin 单测（中文路径下必须走这个入口）：
-```bat
-tools\run-kotlin-tests.bat
-```
-
-前端回归（需要 Python Playwright + 本机 Chrome，跑的是 APK 内真实资源 + 假原生桥）：
-```bat
-python -X utf8 tools\test-web-startup.py --apk <apk>
-python -X utf8 tools\test-web-ui.py      --apk <apk>
-```
-
-## 界面结构
-- 今日：主卡（真实上课状态 + 装饰性花形徽章）、状态条、本学期出勤摘要、今日课程列表
-- 课表：周课表（左右滑动换周）+ 周次导航 + 返回本周
-- 出勤：学期选择、查询范围、已确认缺勤和记录列表
-- 设置：登录与同步 / 外观 / 选择背景 / 教学楼地图 / 校历起点 / 关于
-
-宽屏（≥1000px）使用左侧栏 + 两栏内容；手机使用浮动 Dock（今日 / 课表 / 出勤）。
-设计令牌集中在 `web/src/styles/tokens.css`，组件样式在 `web/src/styles/app.css`。
+原创项目代码采用 [MIT License](LICENSE)。第三方代码、依赖及素材的原有权利和许可证继续适用。旧版本涉及的第三方实现保留[来源声明](third_party/duifene_auto_sign.NOTICE)。

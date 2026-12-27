@@ -22,7 +22,7 @@ import mimetypes
 from pathlib import Path
 import threading
 from urllib.parse import unquote, urlsplit
-from zipfile import ZipFile
+from web_assets import web_assets
 
 from playwright.sync_api import sync_playwright
 
@@ -92,7 +92,7 @@ def set_visibility(page, state):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--apk", type=Path, help="省略时直接测试当前 WebView 资源")
     parser.add_argument("--screenshot-dir", type=Path)
     args = parser.parse_args()
     failures = []
@@ -114,7 +114,7 @@ def main():
         {"label": "session-verified", "cached": True, "bg": "", "banner": None,
          "session_state": "SERVER_VERIFIED"},
     ]
-    with ZipFile(args.apk) as archive:
+    with web_assets(args.apk) as archive:
         if BG_FIXTURE_PATH not in archive.namelist():
             failures.append(f"fixture asset missing from APK: {BG_FIXTURE_PATH}")
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(AssetsHandler, archive=archive))
@@ -280,7 +280,7 @@ def main():
     if failures:
         raise SystemExit(1)
     print(
-        "PASS: APK frontend starts with empty and populated caches, renders the "
+        "PASS: WebView frontend starts with empty and populated caches, renders the "
         "restricted background endpoint URL (no data URL), pauses the clock while "
         "hidden, and navigation works."
     )

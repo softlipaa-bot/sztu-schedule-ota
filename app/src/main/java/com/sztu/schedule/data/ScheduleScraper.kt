@@ -14,27 +14,33 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONTokener
+import org.json.JSONArray
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** 在共享登录会话的后台 WebView 中读取课表。 */
 object ScheduleScraper {
     private const val SESSION_EXPIRED = "会话已过期，请重新登录"
+    private const val MAX_PAGE_READS = 6
 
     suspend fun scrape(context: Context): Result<ScheduleSnapshot> {
         val repo = ScheduleRepository.get(context)
         return try {
-            val html = readPage(context)
-            if (ScheduleRepository.looksLikeLoginPage(html)) throw SessionExpired()
-            Result.success(repo.saveTimetablePage(html))
+            val script = withContext(Dispatchers.IO) {
+                context.assets.open("read-timetable.js").bufferedReader().use { it.readText() }
+            }
+            Result.success(repo.saveTimetable(readPage(context, script)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: SessionExpired) {
             repo.markSessionExpired()
+            Result.failure(e)
+        } catch (e: TimetableUnavailable) {
+            repo.markScheduleNeedsResync()
             Result.failure(e)
         } catch (e: Exception) {
             Result.failure(e)
@@ -42,7 +48,7 @@ object ScheduleScraper {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private suspend fun readPage(context: Context): String = withContext(Dispatchers.Main.immediate) {
+    private suspend fun readPage(context: Context, script: String): ScheduleSnapshot = withContext(Dispatchers.Main.immediate) {
         val webView = WebView(context)
         val main = Handler(Looper.getMainLooper())
         try {
@@ -64,7 +70,44 @@ object ScheduleScraper {
                     }
 
                     var navigation = 0
-                    var retriedLanding = false
+                    var retriedWithReferer = false
+                    fun readTimetable(view: WebView, pageNavigation: Int, url: String, attempt: Int) {
+                        fun isCurrent() = continuation.isActive && navigation == pageNavigation && view.url == url
+                        if (!isCurrent()) return
+
+                        when {
+                            JwxtUrls.isSignInPage(url) -> {
+                                fail(SessionExpired())
+                                return
+                            }
+                            CookieJar.hostOf(url) != CookieJar.HOST_JWXT -> {
+                                fail(IllegalStateException("教务跳转到了非预期页面"))
+                                return
+                            }
+                        }
+
+                        view.evaluateJavascript(script) { value ->
+                            if (!isCurrent()) return@evaluateJavascript
+                            launch {
+                                val page = withContext(Dispatchers.Default) { inspectPage(value) }
+                                if (!isCurrent()) return@launch
+                                when {
+                                    page.snapshot?.courses?.isNotEmpty() == true ->
+                                        continuation.resume(page.snapshot)
+                                    page.login -> fail(SessionExpired())
+                                    attempt < MAX_PAGE_READS ->
+                                        main.postDelayed({ readTimetable(view, pageNavigation, url, attempt + 1) }, 650)
+                                    page.snapshot != null -> continuation.resume(page.snapshot)
+                                    !retriedWithReferer -> {
+                                        retriedWithReferer = true
+                                        view.loadUrl(JwxtUrls.SCHEDULE, mapOf("Referer" to JwxtUrls.MAIN))
+                                    }
+                                    else -> fail(TimetableUnavailable(url, page.documentCount))
+                                }
+                            }
+                        }
+                    }
+
                     webView.webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             val url = request.url
@@ -84,31 +127,10 @@ object ScheduleScraper {
                         override fun onPageFinished(view: WebView, url: String) {
                             if (!continuation.isActive || view.url != url) return
                             main.removeCallbacksAndMessages(null)
-                            val pageNavigation = navigation
+                            val pageNavigation = ++navigation
                             main.postDelayed({
-                                if (!continuation.isActive || navigation != pageNavigation || view.url != url) {
-                                    return@postDelayed
-                                }
-                                when {
-                                    JwxtUrls.isSignInPage(url) -> fail(SessionExpired())
-                                    CookieJar.hostOf(url) != CookieJar.HOST_JWXT ->
-                                        fail(IllegalStateException("教务跳转到了非预期页面"))
-                                    !CookieJar.pathOf(url).startsWith("/jsxsd/xskb/") && !retriedLanding -> {
-                                        retriedLanding = true
-                                        view.loadUrl(JwxtUrls.SCHEDULE)
-                                    }
-                                    else -> view.evaluateJavascript("document.documentElement.outerHTML") { value ->
-                                        if (continuation.isActive && navigation == pageNavigation && view.url == url) {
-                                            val html = runCatching { JSONTokener(value).nextValue() as? String }.getOrNull()
-                                            if (html.isNullOrBlank()) {
-                                                fail(IllegalStateException("无法读取教务课表页面"))
-                                            } else {
-                                                continuation.resume(html)
-                                            }
-                                        }
-                                    }
-                                }
-                            }, 900)
+                                readTimetable(view, pageNavigation, url, 1)
+                            }, 650)
                         }
 
                         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -136,6 +158,37 @@ object ScheduleScraper {
             main.removeCallbacksAndMessages(null)
             webView.stopLoading()
             webView.destroy()
+        }
+    }
+
+    internal data class PageInspection(val snapshot: ScheduleSnapshot?, val login: Boolean, val documentCount: Int)
+
+    internal fun inspectPage(value: String?): PageInspection {
+        val documents = runCatching { JSONArray(value) }.getOrNull()
+            ?: return PageInspection(null, false, 0)
+        var emptyTimetable: ScheduleSnapshot? = null
+        for (index in 0 until documents.length()) {
+            val html = documents.optString(index)
+            val snapshot = ScheduleHtmlParser.parseTimetable(html) ?: continue
+            if (snapshot.courses.isNotEmpty()) return PageInspection(snapshot, false, documents.length())
+            if (emptyTimetable == null) emptyTimetable = snapshot
+        }
+        return PageInspection(
+            emptyTimetable,
+            ScheduleRepository.looksLikeLoginPage(documents.optString(0)),
+            documents.length(),
+        )
+    }
+
+    private class TimetableUnavailable(url: String, documentCount: Int) : IllegalStateException(
+        "未读取到可用课表，已保留本地缓存（${pageType(url)}，读取 ${documentCount} 个页面）"
+    ) {
+        companion object {
+            private fun pageType(url: String): String = when {
+                CookieJar.pathOf(url).startsWith("/jsxsd/xskb/") -> "课表入口"
+                CookieJar.pathOf(url).startsWith("/jsxsd/framework/") -> "教务首页"
+                else -> "其他教务页面"
+            }
         }
     }
 

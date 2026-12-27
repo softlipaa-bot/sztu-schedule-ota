@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import com.sztu.schedule.duifene.DuifeneRuntime
 import com.sztu.schedule.widget.ScheduleWidgetUpdater
 import com.sztu.schedule.widget.WidgetRefreshScheduler
 
@@ -19,38 +18,29 @@ class ScheduleApp : Application() {
         } catch (_: Exception) {
         }
         LegacyAttendanceCleanup.runOnce(this)
-        DuifeneRuntime.install(this)
     }
 }
 
-/**
- * 2.1.0 起应用不再包含考勤（对分易）功能，对应的前台服务、通知渠道与 Python 引擎
- * 都已经从代码里删除。老版本升级上来时，系统侧可能还留着旧的通知渠道/通知：
- * 这里在升级后的首次进程启动做一次清理 —— **不新增任何后台服务**，
- * 只取消已知的通知 id 并删除已知渠道。
- */
+/** 升级后只清理已下线模块的通知、渠道和独立偏好，不触碰教务和教学辅助系统。 */
 internal object LegacyAttendanceCleanup {
-    private const val TAG = "LegacyAttendanceCleanup"
-    private const val PREFS = "sztu_cleanup"
-    private const val KEY_DONE = "attendance_removed_v210"
-
-    /** 旧版 WatchForegroundService 的常量（2.0.x 历史值，不要复用给新功能）。 */
-    private const val LEGACY_CHANNEL_ID = "sztu_watch"
-    private const val LEGACY_NOTIFICATION_ID = 1001
-
+    private const val DONE = "retired_watch_cleanup_v2"
     fun runOnce(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_DONE, false)) return
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val prefs = context.getSharedPreferences("sztu_cleanup", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(DONE, false)) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
         try {
-            manager?.cancel(LEGACY_NOTIFICATION_ID)
+            manager.cancel(1001)
+            manager.cancel(2102)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                manager?.deleteNotificationChannel(LEGACY_CHANNEL_ID)
-                manager?.deleteNotificationChannelGroup(LEGACY_CHANNEL_ID)
+                manager.deleteNotificationChannel("sztu_watch")
+                manager.deleteNotificationChannelGroup("sztu_watch")
+                manager.deleteNotificationChannel("sztu_duifene_listen")
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "legacy attendance notification cleanup failed: ${t.message}")
+            if (context.deleteSharedPreferences("sztu_duifene")) {
+                prefs.edit().putBoolean(DONE, true).apply()
+            }
+        } catch (e: Exception) {
+            Log.w("LegacyAttendanceCleanup", "Will retry cleanup on next launch", e)
         }
-        prefs.edit().putBoolean(KEY_DONE, true).apply()
     }
 }

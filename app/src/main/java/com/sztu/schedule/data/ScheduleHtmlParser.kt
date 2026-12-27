@@ -17,6 +17,18 @@ object ScheduleHtmlParser {
 
     fun parse(html: String): ScheduleSnapshot {
         val doc = Jsoup.parse(html)
+        return parse(doc, html, findScheduleTable(doc))
+    }
+
+    fun parseTimetable(html: String): ScheduleSnapshot? {
+        val doc = Jsoup.parse(html)
+        val table = findScheduleTable(doc)
+        if (table == null && doc.selectFirst(".kbcontent") == null) return null
+        val snapshot = parse(doc, html, table)
+        return snapshot.takeIf { it.courses.isNotEmpty() || table?.selectFirst("tr") != null }
+    }
+
+    private fun parse(doc: Element, html: String, table: Element?): ScheduleSnapshot {
         val term = doc.select("select[name=xnxq01id] option[selected], #xnxq01id option[selected]")
             .firstOrNull()?.text()?.trim().orEmpty()
             .ifBlank {
@@ -24,7 +36,6 @@ object ScheduleHtmlParser {
             }
 
         val courses = linkedMapOf<String, Course>()
-        val table = findScheduleTable(doc)
         if (table != null) parseTable(table, courses)
 
         if (courses.isEmpty()) {
@@ -56,9 +67,8 @@ object ScheduleHtmlParser {
         return findScheduleTable(doc) != null || doc.selectFirst(".kbcontent") != null
     }
 
-    private fun findScheduleTable(doc: org.jsoup.nodes.Document): Element? {
-        doc.selectFirst("#timetable")?.let { return it }
-        doc.selectFirst("table.timetable, table#kbtable")?.let { return it }
+    private fun findScheduleTable(doc: Element): Element? {
+        doc.selectFirst("table#timetable, table.timetable, table#kbtable, #timetable table")?.let { return it }
         for (t in doc.select("table")) {
             val head = t.select("tr").take(3).joinToString(" ") { it.text() }
             if (head.contains("星期") && (head.contains("一") || head.contains("二"))) {

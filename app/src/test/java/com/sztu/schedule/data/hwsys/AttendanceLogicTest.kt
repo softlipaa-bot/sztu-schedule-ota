@@ -303,7 +303,7 @@ class AttendanceLogicTest {
     @Test
     fun attendance_url_uses_the_official_query_shape() {
         val url = attendanceUrl(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 11, 9))
-        assertTrue(url.startsWith("https://acm.sztu.edu.cn:40130/api/signin_my_attendance?query="))
+        assertTrue(url.startsWith("https://eduhub.sztu.edu.cn/api/v1/signin-my-attendance?query="))
         val json = java.net.URLDecoder.decode(url.substringAfter("query="), "UTF-8")
         val query = JSONObject(json)
         assertEquals("2026-09-01", query.getJSONObject("param").getString("date_start"))

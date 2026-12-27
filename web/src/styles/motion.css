@@ -1,0 +1,86 @@
+/* 页面位移、内容更新与装饰使用不同的节奏。 */
+:root { --enter: cubic-bezier(.19,.82,.25,1); --exit: cubic-bezier(.38,0,.65,.9) }
+@keyframes settle { from { opacity: 0; transform: translateY(7px) } }
+@keyframes reveal { from { opacity: .25; transform: translateY(4px) } }
+@keyframes icon-turn { from { opacity: .3; transform: rotate(-45deg) scale(.7) } }
+@keyframes spin { to { transform: rotate(360deg) } }
+.spin { animation: spin .92s linear infinite }
+.head-left, .hero-info, .att-result, .week-label, .head-sub { animation: settle 310ms var(--enter) }
+.dock-tab svg, .side-item svg { transition: transform 300ms var(--enter) }
+.dock-tab.active svg { transform: scale(1.08) translateY(-.5px) }
+.side-item.active svg { transform: translateX(2px) }
+.dock-tab.active svg path { stroke-width: 2.1 }
+.shortcut, .course-card, .record, .course, .week-btn, .icon-btn, .att-summary, .blue-card {
+  transition: transform .2s var(--enter), opacity .17s ease;
+}
+:is(.shortcut,.course-card,.att-summary,.week-btn):not(:disabled):active { transform: scale(.98) }
+/* 点击详情仅轻推箭头，避免整张卡片先变亮再被遮罩压暗。 */
+.record .row-arrow, .exam-place svg:last-child { transition: transform .15s var(--enter) }
+.record:active .row-arrow, .exam-next:active .exam-place svg:last-child { transform: translateX(3px) }
+.head-actions button:first-child svg, .privacy svg { animation: icon-turn 290ms var(--enter) }
+/* 切换主题时不对一整张课表逐格插值。只有遮罩透明度参与逐帧合成。 */
+.dock .dock-capsule { transition: transform var(--dur-capsule) var(--enter) }
+.theme-veil { position: fixed; inset: 0; pointer-events: none; z-index: 99999; will-change: opacity }
+.query-view.query-enter-active, .query-view.query-leave-active { transition: transform 315ms var(--enter), opacity 220ms ease }
+.query-view.query-leave-active { transition-duration: 210ms,180ms; pointer-events: none }
+.query-view.query-enter-from, .query-view.query-leave-to { transform: translateX(32px); opacity: 0 }
+.query-view .blue-card { background: var(--query-blue); animation: settle 380ms var(--enter) }
+.query-top h1:focus { outline: none }
+.query-view .record-list, .state-card, .attendance-pane .course-list, .att-pager, .query-view .notice, .att-page-count {
+  animation: reveal .25s var(--enter);
+}
+.query-view .ribbons { opacity: .17 }
+.query-view .masked .ribbons { transform: translateY(10px) }
+.ribbons { transition: transform .36s var(--enter) }
+/* 遮罩独立淡入，内容始终实色，首帧把面板连同阴影移出视口。 */
+.detail-enter-active .sheet-mask { transition: opacity 240ms ease-out }
+.detail-leave-active .sheet-mask { transition: opacity 210ms ease-in }
+.detail-enter-from .sheet-mask, .detail-leave-to .sheet-mask, .fade-enter-from, .fade-leave-to { opacity: 0 }
+.sheet-root { overflow: hidden; isolation: isolate }
+.sheet-panel { transform: translate3d(0,0,0) }
+.detail-enter-active .sheet-panel { transition: transform 300ms cubic-bezier(.2,.7,.24,1) }
+.detail-leave-active .sheet-panel { transition: transform 220ms cubic-bezier(.4,0,.75,.55) }
+.detail-leave-active > * { pointer-events: none }
+.detail-enter-from .sheet-panel, .detail-leave-to .sheet-panel { transform: translate3d(0,calc(100% + 32px),0) }
+@media(min-width:1000px) {
+  .detail-enter-from .sheet-panel, .detail-leave-to .sheet-panel { transform: translate3d(0,calc(50vh + 50% + 32px),0) }
+}
+.fade-enter-active,.fade-leave-active { transition: opacity .18s, transform .22s var(--enter) }
+.fade-enter-from,.fade-leave-to { transform: scale(.9) }
+.expand { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .275s var(--enter), opacity .21s ease; opacity: 0; width: 100% }
+.expand > * { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s .28s }
+.expand.expanded { grid-template-rows: 1fr; opacity: 1 }
+.expand.expanded > * { visibility: visible; transition-delay: 0s }
+.att-card .att-detail { display: block; margin-block: 5px 2px }
+.att-card .row-arrow, .range-toggle svg:last-child { transition: transform .25s var(--enter) }
+.seg { --choices: 2; position: relative; isolation: isolate }
+.seg.modes { --choices: 3 }
+.seg::before {
+  content: ""; position: absolute; inset: 4px auto 4px 4px; height: auto;
+  width: calc((100% - 4px) / var(--choices) - 4px); border-radius: var(--r-sm); z-index: -1;
+  background: var(--card); box-shadow: var(--shadow-card); transition: transform .3s var(--enter);
+}
+.seg[data-selected="1"]::before { transform: translateX(calc(100% + 4px)) }
+.seg[data-selected="2"]::before { transform: translateX(calc(200% + 8px)) }
+.seg .seg-btn.active { background: transparent; box-shadow: none }
+/* 飞机倾角与弧线同步，云层和楼宇有各自的速度。无脚本定时器。 */
+.plane { transform-origin: 154px 51px; animation: fly 6.8s ease-in-out infinite }
+.clouds { animation: drift 15s ease-in-out infinite alternate }
+.buildings { animation: perspective-drift 14s ease-in-out infinite alternate; transform-origin: 155px 178px }
+.flight-path { animation: trace 6.8s linear infinite }
+.campus-art :is(.plane,.clouds,.buildings,.flight-path) { animation-play-state: var(--deco-play) }
+.app-shell[inert] .campus-art * { animation-play-state: paused }
+.class-progress i { transform-origin: left; animation: fill-in .74s var(--enter); transition: width .68s var(--enter) }
+@keyframes fly {
+  0%,100% { transform: translate(-4px,3px) rotate(3deg) }
+  34% { transform: translate(3px,-5px) rotate(-4deg) }
+  62% { transform: translate(7px,-3px) rotate(2deg) }
+  82% { transform: translate(1px,1px) rotate(5deg) }
+}
+@keyframes drift { from { transform: translateX(3px) } to { transform: translateX(-21px) } }
+@keyframes perspective-drift { from { transform: scale(1.01) } to { transform: translateX(-1px) scale(1.045) } }
+@keyframes trace { to { stroke-dashoffset: -54 } }
+@keyframes fill-in { from { transform: scaleX(0) } }
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
+}

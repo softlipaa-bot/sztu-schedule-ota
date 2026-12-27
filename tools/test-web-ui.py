@@ -1,4 +1,4 @@
-"""UI 交互验收（2.1.0 FlClash 改造）—— 直接跑 APK 内的真实前端资源。
+"""教务 UI 交互验收，支持直接运行 WebView 资源或读取指定的 APK。
 
 与 tools/test-web-startup.py（首屏 6 场景回归）互补：本脚本只覆盖「改造后必须成立
 的交互与语义」，全部断言都看**实际渲染结果/计算样式**，不检查实现语句。
@@ -6,7 +6,7 @@
 覆盖范围
   1. 主题：顶部按钮每次点击都立即浅↔深切换；选择持久化；外观页选中态与真实模式一致；
      跟随系统只在 system 模式生效；刷新后保持。
-  2. 导航：今日 / 课表 / 出勤 / 对分易 四个入口。首页不含对分易内容。隐藏面板 inert + aria-hidden。
+  2. 导航：今日 / 课表 / 出勤 三个入口。首页不含对分易内容。隐藏面板 inert + aria-hidden。
   3. 主卡状态语义：08:29 → 下一节、08:30 → 正在上课、09:55 整点 → 今日课程已结束。
   4. 动效：减少动画偏好下装饰动画关闭；页面隐藏时装饰动画暂停（不新增定时器）。
   5. 设置页：登录与同步 / 外观 / 选择背景 / 教学楼地图 / 校历起点 / 关于 全部可达。
@@ -24,7 +24,7 @@ import mimetypes
 from pathlib import Path
 import threading
 from urllib.parse import unquote, urlsplit
-from zipfile import ZipFile
+from web_assets import web_assets
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -188,7 +188,7 @@ def stored_theme(page):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--apk", type=Path, help="省略时直接测试当前 WebView 资源")
     parser.add_argument("--screenshot-dir", type=Path)
     args = parser.parse_args()
     failures = []
@@ -203,7 +203,7 @@ def main():
         if args.screenshot_dir:
             page.screenshot(path=str(args.screenshot_dir / (name + ".png")))
 
-    with ZipFile(args.apk) as archive:
+    with web_assets(args.apk) as archive:
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(AssetsHandler, archive=archive))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         origin = f"http://127.0.0.1:{server.server_port}"
@@ -285,14 +285,18 @@ def main():
                     finally:
                         page.close()
 
-                    # ---------- 2) 导航：四个入口，首页不含对分易内容，隐藏面板不可聚焦 ----------
+                    # ---------- 2) 导航：三个入口，首页不含对分易内容，隐藏面板不可聚焦 ----------
                     page, _ = boot(browser, origin)
                     try:
                         tabs = page.locator("nav.dock .dock-tab")
-                        check(tabs.count() == 4, f"Dock 应为 4 个入口，实际 {tabs.count()}")
+                        check(tabs.count() == 3, f"Dock 应为 3 个入口，实际 {tabs.count()}")
                         labels = [tabs.nth(i).inner_text().strip() for i in range(tabs.count())]
-                        check(labels == ["今日", "课表", "出勤", "对分易"], f"Dock 标签异常：{labels}")
+                        check(labels == ["今日", "课表", "出勤"], f"Dock 标签异常：{labels}")
                         today_text = page.locator(".today-pane").inner_text()
+                        check(page.locator(".tab-pane-host").count() == 3, "仍有额外面板")
+                        check("对分易" not in page.locator(".app-shell").inner_text(), "仍有对分易内容")
+                        for label in ("成绩查询", "考试安排"):
+                            expect(page.get_by_role("button",name=label,exact=True)).to_be_visible()
                         check("对分易" not in today_text, "首页出现了对分易内容")
                         check("登录对分易" not in today_text and "开始监听" not in today_text, "首页出现对分易操作")
                         check("考勤" not in page.locator(".app-shell").inner_text(), "界面仍然出现「考勤」")
@@ -352,7 +356,8 @@ def main():
                         }""")
                         page.get_by_role("button", name="出勤", exact=True).click()
                         attendance_pane = page.locator(".tab-pane-host.active .attendance-pane")
-                        query = attendance_pane.get_by_role("button", name="同步数据", exact=True)
+                        query = attendance_pane.locator(".att-toolbar button.btn-primary")
+                        expect(query).to_have_text("登录并查询")
                         query.click()
                         view = {"phase": "ready", "queryComplete": True, "confirmedAbsences": 1}
                         page.evaluate("""state => window.onAttendanceState(JSON.stringify(state))""", {
@@ -362,6 +367,7 @@ def main():
                             "view": {**view, "rows": records},
                         })
                         expect(attendance_pane.locator(".att-card")).to_contain_text(absence["title"])
+                        expect(query).to_have_text("查询出勤")
                         expect(query).to_be_enabled()
                         query.click()
                         check(page.evaluate("window.__attendanceQueries") == ["attendance", "attendance"],
@@ -483,29 +489,29 @@ def main():
                         page.locator(".app-shell").wait_for(state="visible", timeout=8000)
                         names = page.evaluate(
                             """() => ({
-                                petals: getComputedStyle(document.querySelector('.hero-petals')).animationName,
-                                badge: getComputedStyle(document.querySelector('.hero-badge')).animationName,
+                                art: getComputedStyle(document.querySelector('.campus-art')).animationName,
+                                plane: getComputedStyle(document.querySelector('.plane')).animationName,
                             })"""
                         )
                         check(
-                            names["petals"] == "none" and names["badge"] == "none",
+                            names["art"] == "none" and names["plane"] == "none",
                             f"减少动画偏好下装饰动画没有关闭：{names}",
                         )
                         page.emulate_media(reduced_motion="no-preference")
                         page.reload(wait_until="networkidle")
                         page.locator(".app-shell").wait_for(state="visible", timeout=8000)
                         running = page.evaluate(
-                            "() => getComputedStyle(document.querySelector('.hero-badge')).animationPlayState"
+                            "() => getComputedStyle(document.querySelector('.plane')).animationPlayState"
                         )
                         check(running == "running", f"装饰动画未在可见时运行：{running}")
                         set_visibility(page, "hidden")
                         paused = page.evaluate(
-                            "() => getComputedStyle(document.querySelector('.hero-badge')).animationPlayState"
+                            "() => getComputedStyle(document.querySelector('.plane')).animationPlayState"
                         )
                         check(paused == "paused", f"页面隐藏后装饰动画没有暂停：{paused}")
                         set_visibility(page, "visible")
                         resumed = page.evaluate(
-                            "() => getComputedStyle(document.querySelector('.hero-badge')).animationPlayState"
+                            "() => getComputedStyle(document.querySelector('.plane')).animationPlayState"
                         )
                         check(resumed == "running", f"回到前台后装饰动画没有恢复：{resumed}")
                         # 主卡只有装饰动效，课程卡不应跟着呼吸
@@ -618,8 +624,8 @@ def main():
                     try:
                         check(page.locator("nav.side-nav").count() == 1, "宽屏没有侧栏")
                         check(page.locator("nav.dock").count() == 0, "宽屏仍渲染了移动 Dock")
-                        side_labels = [page.locator("nav.side-nav .side-item").nth(i).inner_text().strip() for i in range(4)]
-                        check(side_labels == ["今日", "课表", "出勤", "对分易"], f"宽屏侧栏标签异常：{side_labels}")
+                        side_labels = [label.strip() for label in page.locator("nav.side-nav .side-item").all_inner_texts()]
+                        check(side_labels == ["今日", "课表", "出勤"], f"宽屏侧栏标签异常：{side_labels}")
                         geo = page.evaluate(
                             """() => {
                                 const hero = document.querySelector('.hero').getBoundingClientRect();
@@ -679,7 +685,7 @@ def main():
     if failures:
         raise SystemExit(1)
     print(
-        "PASS: 主题点击/持久化/跟随系统、4 入口导航与隐藏面板 inert、首页最近出勤与重复查询、主卡 08:29-09:55 边界、"
+        "PASS: 主题点击/持久化/跟随系统、3 入口导航与隐藏面板 inert、首页最近出勤与重复查询、主卡 08:29-09:55 边界、"
         "周次待核对语义、减少动画与后台暂停、全部设置页、宽屏对齐与裁剪均通过。"
     )
 

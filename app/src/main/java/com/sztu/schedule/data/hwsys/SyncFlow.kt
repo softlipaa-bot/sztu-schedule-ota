@@ -31,20 +31,14 @@ class SyncHooks(
     val onStage: (String) -> Unit,
 )
 
-/**
- * 同一个入口，两条腿互不等待对方成功。
- * 从出勤页进来时先做教学辅助系统，教务取消或失败不会挡住已经有的 ACM 会话。
- */
 suspend fun runUnified(origin: SyncOrigin, hooks: SyncHooks): SyncReport {
-    val schedule: ServiceLeg
-    val attendance: ServiceLeg
     if (origin == SyncOrigin.ATTENDANCE) {
-        attendance = attendanceLeg(hooks)
-        schedule = scheduleLeg(hooks)
-    } else {
-        schedule = scheduleLeg(hooks)
-        attendance = attendanceLeg(hooks)
+        val attendance = attendanceLeg(hooks)
+        val message = if (attendance.ok) "出勤已同步" else attendance.detail
+        return SyncReport(ServiceLeg(), attendance, message)
     }
+    val schedule = scheduleLeg(hooks)
+    val attendance = attendanceLeg(hooks)
     return SyncReport(schedule, attendance, syncReportText(schedule, attendance))
 }
 
@@ -61,13 +55,11 @@ private suspend fun scheduleLeg(hooks: SyncHooks): ServiceLeg {
         prompted = true
         if (!hooks.promptJwxt()) return ServiceLeg(cancelled = true, detail = "已取消教务登录")
     }
-    if (!hooks.jwxtHasSession()) return ServiceLeg(tried = true, detail = "教务登录没有完成")
     hooks.onStage("正在同步课表")
     var (ok, error) = hooks.syncSchedule()
     if (!ok && hooks.scheduleErrorLooksLikeAuth(error) && !prompted) {
         hooks.onStage("正在登录教务课表")
         if (!hooks.promptJwxt()) return ServiceLeg(tried = true, cancelled = true, detail = "已取消教务登录")
-        if (!hooks.jwxtHasSession()) return ServiceLeg(tried = true, detail = "教务登录没有完成")
         hooks.onStage("正在同步课表")
         val again = hooks.syncSchedule()
         ok = again.first

@@ -87,17 +87,35 @@ function emit() {
   }
 }
 
+let veil: HTMLDivElement | null = null;
+function fadePreviousSurface() {
+  veil?.remove();
+  veil = null;
+  if (document.hidden || !document.body || !Element.prototype.animate ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const layer = document.createElement("div");
+  layer.className = "theme-veil";
+  layer.setAttribute("aria-hidden","true");
+  layer.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue("--page");
+  document.body.append(layer);
+  veil = layer;
+  const animation = layer.animate([{opacity: .76}, {opacity: 0}], {
+    duration: 185, easing: "cubic-bezier(.18,.52,.28,1)", fill: "forwards"
+  });
+  animation.onfinish = animation.oncancel = () => {
+    layer.remove();
+    if (veil === layer) veil = null;
+  };
+}
 function apply(nextMode: ThemeMode, persist: boolean) {
   mode = nextMode;
-  if (persist) writeStored(nextMode);
   const next = resolve();
   if (next !== resolved) {
+    fadePreviousSurface();
     resolved = next;
     paint(next);
-  } else {
-    // 模式可能变了但实际外观没变：仍然刷一遍 DOM，避免首屏漏设置
-    paint(next);
   }
+  if (persist) writeStored(nextMode);
   emit();
 }
 
@@ -175,4 +193,13 @@ export function setDecorationsPaused(paused: boolean) {
   const root = document.documentElement;
   if (paused) root.style.setProperty("--deco-play", "paused");
   else root.style.removeProperty("--deco-play");
+}
+
+// 透明度和位移在两个子元素上过渡，显式告知 Vue 何时移除父容器。
+// 两个时长与 motion.css 中 .detail-* .sheet-panel 保持一致。
+const detailMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const sheetTimings = { enter: 300, leave: 220 };
+export function detailTransition() {
+  // 不添加 enter-from，避免减少动态效果模式在首帧仍然移出视口。
+  return detailMotion.matches ? { css: false } : { css: true, duration: sheetTimings };
 }

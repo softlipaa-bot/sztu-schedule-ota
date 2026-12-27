@@ -10,6 +10,27 @@ import org.junit.Test
  * 全部是纯函数，不依赖 Android 运行时。
  */
 class CookieJarTest {
+    @Test
+    fun portal_upgrades_only_official_login_redirects_without_reencoding_parameters() {
+        val query = "Logon.do?redirect=%2Fjsxsd%2F&mode=sso#1"
+        assertEquals(JwxtUrls.ENTRY + query, JwxtUrls.secureEntry("http://jwxt.sztu.edu.cn/" + query))
+        assertEquals(JwxtUrls.ENTRY, JwxtUrls.secureEntry("http://jwxt.sztu.edu.cn:80/"))
+        for (invalid in listOf("https://jwxt.sztu.edu.cn/Logon.do", "http://a@jwxt.sztu.edu.cn/",
+          "http://jwxt.sztu.edu.cn.example.com/Logon.do","http://jwxt.sztu.edu.cn:8080/",
+          "http://jwxt.sztu.edu.cn/private","http://jwxt.sztu.edu.cn/../Logon.do","not a url")) {
+            assertTrue(JwxtUrls.secureEntry(invalid) == null)
+        }
+    }
+
+    @Test
+    fun studentLandingAcceptsOfficialHomeWithQueryAndFragmentOnlyOnTheSchoolHost() {
+        assertTrue(JwxtUrls.isStudentLanding("https://jwxt.sztu.edu.cn/jsxsd/framework/xsMain.htmlx?tab=home#main"))
+        assertTrue(JwxtUrls.isStudentLanding(JwxtUrls.MAIN))
+        assertFalse(JwxtUrls.isStudentLanding(JwxtUrls.SSO))
+        assertFalse(JwxtUrls.isStudentLanding("https://example.com/jsxsd/framework/xsMain.htmlx"))
+        assertFalse(JwxtUrls.isStudentLanding("https://jwxt.sztu.edu.cn/Logon.do"))
+    }
+
 
     @Test
     fun parse_keeps_first_value_for_duplicate_names() {

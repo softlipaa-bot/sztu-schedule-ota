@@ -6,9 +6,9 @@
       因此 Parent 固定 Light —— 系统深色时不会自动反色出「半浅半深」。
     -->
     <style name="Theme.SztuSchedule" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#F2F1F5</item>
-        <item name="android:navigationBarColor">#F2F1F5</item>
-        <item name="android:windowBackground">#F2F1F5</item>
+        <item name="android:statusBarColor">#F4F7FC</item>
+        <item name="android:navigationBarColor">#F4F7FC</item>
+        <item name="android:windowBackground">#F4F7FC</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 
@@ -18,16 +18,16 @@
       AppearanceStore.isDark() 在下面两套主题之间选择。
     -->
     <style name="Theme.SztuSchedule.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
-        <item name="android:colorAccent">#087FFF</item>
-        <item name="android:textColorPrimary">#20232B</item>
-        <item name="android:textColorSecondary">#626674</item>
-        <item name="android:windowBackground">#FFFCFE</item>
+        <item name="android:colorAccent">#2368F4</item>
+        <item name="android:textColorPrimary">#14223B</item>
+        <item name="android:textColorSecondary">#586981</item>
+        <item name="android:windowBackground">#FFFFFF</item>
     </style>
 
     <style name="Theme.SztuSchedule.Dialog.Dark" parent="android:Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">#FF9E45</item>
-        <item name="android:textColorPrimary">#F5F1EC</item>
-        <item name="android:textColorSecondary">#BDAFA3</item>
-        <item name="android:windowBackground">#282420</item>
+        <item name="android:colorAccent">#91B8FF</item>
+        <item name="android:textColorPrimary">#EEF4FF</item>
+        <item name="android:textColorSecondary">#B3C1D7</item>
+        <item name="android:windowBackground">#192438</item>
     </style>
 </resources>

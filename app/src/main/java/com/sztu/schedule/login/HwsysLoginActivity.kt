@@ -6,12 +6,15 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -24,9 +27,7 @@ import com.sztu.schedule.data.hwsys.HwsysSessionStore
 import com.sztu.schedule.data.hwsys.HwsysUrls
 import com.sztu.schedule.data.hwsys.TokenBundle
 import com.sztu.schedule.data.hwsys.allowedSchoolHost
-import com.sztu.schedule.data.hwsys.extractSsoTokenPlain
-import com.sztu.schedule.data.hwsys.isAcmTokenCarrier
-import com.sztu.schedule.data.hwsys.isHwsysAppUrl
+import com.sztu.schedule.data.hwsys.isHwsysSessionPage
 import com.sztu.schedule.data.hwsys.isJwxtPage
 import com.sztu.schedule.data.hwsys.jwtExpiryEpochMs
 import com.sztu.schedule.data.hwsys.safeFailure
@@ -44,6 +45,13 @@ class HwsysLoginActivity : ComponentActivity() {
     private val http = HwsysHttp()
     private val busy = AtomicBoolean(false)
     private var finished = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var reads = 0
+    private var navigation = 0
+    private var reading = false
+    private var rejectedAccess: String? = null
+    private val retryRead = Runnable { readStoredSession() }
+
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,12 +71,27 @@ class HwsysLoginActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
             addView(banner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(LinearLayout(this@HwsysLoginActivity).apply {
+                addView(Button(this@HwsysLoginActivity).apply {
+                    text = "重试登录"
+                    setOnClickListener {
+                        if (busy.get()) return@setOnClickListener
+                        reads = 0
+                        rejectedAccess = null
+                        handler.removeCallbacks(retryRead)
+                        webView.loadUrl(HwsysUrls.SSO_START)
+                    }
+                })
+                addView(Button(this@HwsysLoginActivity).apply {
+                    text = "取消并返回"
+                    setOnClickListener { cancel() }
+                })
+            })
             addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(webView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(root)
 
-        clearAcmCookies()
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
         webView.settings.apply {
@@ -84,11 +107,15 @@ class HwsysLoginActivity : ComponentActivity() {
                     banner.text = "已拦下非学校域名"
                     return true
                 }
-                noteUrl(uri.toString())
+                if (request.isForMainFrame) noteUrl(uri.toString())
                 return false
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                navigation++
+                reading = false
+                reads = 0
+                handler.removeCallbacks(retryRead)
                 noteUrl(url)
             }
 
@@ -122,42 +149,31 @@ class HwsysLoginActivity : ComponentActivity() {
             banner.text = "当前打开的是教务系统，还不能当作教学辅助系统已登录"
             return
         }
-        if (!isAcmTokenCarrier(url)) return
-        val sso = extractSsoToken(url)
-        if (sso != null) {
-            exchange(sso)
+        if (!isHwsysSessionPage(url)) {
+            banner.text = "等待学校登录 · ${Uri.parse(url).host.orEmpty()}"
             return
         }
-        if (isHwsysAppUrl(url)) readStoredSession()
-    }
-
-    private fun exchange(ssoToken: String) {
-        if (finished || !busy.compareAndSet(false, true)) return
-        banner.text = "正在登录教学辅助系统"
-        thread {
-            val outcome = try {
-                val bundle = http.exchangeSso(ssoToken)
-                confirmWithServer(bundle)
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
-            runOnUiThread {
-                busy.set(false)
-                outcome.fold(
-                    onSuccess = { finishVerified(it) },
-                    onFailure = { banner.text = failureText("SSO交换", it) },
-                )
-            }
-        }
+        if (isHwsysSessionPage(webView.url)) readStoredSession()
     }
 
     private fun readStoredSession() {
-        if (finished || busy.get()) return
+        if (finished || busy.get() || reading || !isHwsysSessionPage(webView.url)) return
+        handler.removeCallbacks(retryRead)
+        reading = true
+        val page = navigation
+        if (reads == 0) banner.text = "正在读取教学辅助系统登录状态"
         webView.evaluateJavascript(READ_SESSION) { raw ->
-            if (finished || raw.isNullOrBlank() || raw == "null") return@evaluateJavascript
-            val bundle = decodeStored(raw) ?: return@evaluateJavascript
-            webView.evaluateJavascript(CLEAR_TOKENS, null)
-            confirmStored(bundle)
+            if (page != navigation) return@evaluateJavascript
+            reading = false
+            if (finished || !isHwsysSessionPage(webView.url)) return@evaluateJavascript
+            val bundle = decodeStored(raw.orEmpty())
+            if (bundle != null && bundle.accessToken != rejectedAccess) {
+                confirmStored(bundle)
+            } else if (++reads < 30) {
+                handler.postDelayed(retryRead, 750)
+            } else if (rejectedAccess == null) {
+                banner.text = "没有读到完整的教学辅助系统登录信息，请点重试登录或取消返回"
+            }
         }
     }
 
@@ -170,12 +186,17 @@ class HwsysLoginActivity : ComponentActivity() {
         }
         banner.text = "正在向教学辅助系统确认会话"
         thread {
-            val outcome = confirmWithServer(bundle)
+            val outcome = try { confirmWithServer(bundle) } catch (e: Exception) { Result.failure(e) }
             runOnUiThread {
                 busy.set(false)
+                if (finished) return@runOnUiThread
                 outcome.fold(
                     onSuccess = { finishVerified(it) },
-                    onFailure = { banner.text = failureText("出勤查询失败", it) },
+                    onFailure = {
+                        rejectedAccess = bundle.accessToken
+                        banner.text = failureText("出勤查询失败", it)
+                        readStoredSession()
+                    },
                 )
             }
         }
@@ -216,6 +237,7 @@ class HwsysLoginActivity : ComponentActivity() {
         val store = HwsysSessionStore(this)
         store.save(bundle)
         store.markServerVerified()
+        if (isHwsysSessionPage(webView.url)) webView.evaluateJavascript(CLEAR_TOKENS, null)
         finished = true
         setResult(RESULT_OK)
         finish()
@@ -237,6 +259,8 @@ class HwsysLoginActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        finished = true
+        handler.removeCallbacks(retryRead)
         if (::webView.isInitialized) {
             try {
                 webView.destroy()
@@ -252,7 +276,8 @@ class HwsysLoginActivity : ComponentActivity() {
         private val READ_SESSION = """
             (function(){
               try {
-                var raw = localStorage.getItem('persistedStore');
+                if (location.origin !== '${HwsysUrls.API_ORIGIN}') return null;
+                var raw = localStorage.getItem('hwsys-persistedStore');
                 if (!raw) return null;
                 var data = (JSON.parse(raw).store_data) || {};
                 function val(key){
@@ -279,21 +304,22 @@ class HwsysLoginActivity : ComponentActivity() {
         private const val CLEAR_TOKENS = """
             (function(){
               try {
-                var raw = localStorage.getItem('persistedStore');
+                if (location.origin !== '${HwsysUrls.API_ORIGIN}') return null;
+                var raw = localStorage.getItem('hwsys-persistedStore');
                 if (!raw) return;
                 var obj = JSON.parse(raw);
                 var data = obj.store_data || {};
                 delete data['hwsys_access_token'];
                 delete data['hwsys_refresh_token'];
+                delete data['hwsys_auth_session'];
+                delete data['hwsys_user'];
                 obj.store_data = data;
-                localStorage.setItem('persistedStore', JSON.stringify(obj));
+                localStorage.setItem('hwsys-persistedStore', JSON.stringify(obj));
               } catch (e) {}
             })()
         """
 
         fun allowed(uri: Uri): Boolean = allowedSchoolHost(uri.scheme, uri.host)
-
-        fun extractSsoToken(url: String): String? = extractSsoTokenPlain(url)
 
         fun decodeStored(raw: String): TokenBundle? {
             val text = raw.trim()
@@ -309,17 +335,5 @@ class HwsysLoginActivity : ComponentActivity() {
             return TokenBundle(access, json.optString("refresh"), key, json.optString("userName"))
         }
 
-        private fun clearAcmCookies() {
-            val manager = CookieManager.getInstance()
-            for (url in listOf("https://acm.sztu.edu.cn", "https://acm.sztu.edu.cn:40130")) {
-                val header = manager.getCookie(url) ?: continue
-                for (part in header.split(";")) {
-                    val name = part.substringBefore("=").trim()
-                    if (name.isEmpty()) continue
-                    manager.setCookie(url, "$name=; Max-Age=0; Path=/")
-                }
-            }
-            manager.flush()
-        }
     }
 }

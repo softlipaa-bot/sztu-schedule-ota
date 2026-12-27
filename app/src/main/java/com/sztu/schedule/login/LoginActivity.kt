@@ -3,8 +3,6 @@ package com.sztu.schedule.login
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -13,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.graphics.Color
 import android.graphics.Typeface
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -20,25 +19,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.isVisible
-import com.sztu.schedule.data.CookieJar
 import com.sztu.schedule.data.JwxtUrls
-import com.sztu.schedule.data.ScheduleRepository
+import com.sztu.schedule.data.AcademicCache
+import com.sztu.schedule.data.CookieJar
 
 /**
- * 只负责统一认证登录。成功拿到教务 Cookie 后立即返回，
- * 课表抓取由 MainActivity 后台进行并显示「更新中」。
+ * 统一认证完成后返回同步流程，由共享 WebView 会话的课表请求验证登录。
  */
 class LoginActivity : ComponentActivity() {
     private lateinit var webView: WebView
-    private lateinit var repo: ScheduleRepository
-    private val mainHandler = Handler(Looper.getMainLooper())
     private var finished = false
+    private var enteredAuth = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        repo = ScheduleRepository.get(this)
 
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
@@ -56,6 +52,10 @@ class LoginActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.WHITE)
             addView(banner, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(Button(this@LoginActivity).apply {
+                text = "返回并同步课表"
+                setOnClickListener { returnToSync() }
+            })
             addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(webView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
@@ -73,19 +73,27 @@ class LoginActivity : ComponentActivity() {
         webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progress.isVisible = newProgress < 100
+                if (newProgress == 100) maybeFinish(view?.url)
             }
         }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                return false
+                if (view == null || request == null || !request.isForMainFrame || request.method != "GET") return false
+                val secure = JwxtUrls.secureEntry(request.url.toString()) ?: return false
+                view.loadUrl(secure)
+                return true
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                if (view?.progress == 100) maybeFinish(url)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                CookieManager.getInstance().flush()
-                if (url != null && view?.url == url) maybeFinish(url)
+                if (CookieJar.hostOf(url.orEmpty()) == CookieJar.HOST_AUTH) enteredAuth = true
+                maybeFinish(view?.url)
             }
         }
-        webView.loadUrl(JwxtUrls.SSO)
+        webView.loadUrl(JwxtUrls.ENTRY)
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -102,26 +110,19 @@ class LoginActivity : ComponentActivity() {
         )
     }
 
-    private fun maybeFinish(url: String) {
-        if (finished) return
-        if (CookieJar.hostOf(url) != CookieJar.HOST_JWXT || JwxtUrls.isSignInPage(url)) return
-        if (!CookieJar.pathOf(url).startsWith("/jsxsd/")) return
+    private fun maybeFinish(url: String?) {
+        if (JwxtUrls.isStudentLanding(url.orEmpty())) returnToSync()
+    }
 
-        CookieManager.getInstance().flush()
-        repo.persistWebViewCookies()
-        val cookie = repo.savedCookieHeader()
-        if (!CookieJar.hasSessionId(cookie)) return
-
+    private fun returnToSync() {
+        if (finished || isFinishing || isDestroyed) return
         finished = true
-        // 稍留一点时间让 Cookie flush 落盘
-        mainHandler.postDelayed({
-            setResult(RESULT_OK, Intent().putExtra("ok", true).putExtra("needSync", true))
-            finish()
-        }, 200)
+        if (enteredAuth) AcademicCache.clearAll(this)
+        setResult(RESULT_OK, Intent().putExtra("needSync", true))
+        finish()
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
         try {
             webView.destroy()
         } catch (_: Exception) {
