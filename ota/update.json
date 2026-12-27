@@ -1,12 +1,12 @@
 {
   "product": "sztu-schedule",
   "package": "com.sztu.schedule",
-  "versionCode": 70,
-  "versionName": "2.3.2",
-  "apkUrl": "https://github.com/softlipaa-bot/sztu-schedule-ota/releases/download/v2.3.2/sztu-schedule-latest.apk",
+  "versionCode": 84,
+  "versionName": "2.4.7",
+  "apkUrl": "https://github.com/softlipaa-bot/sztu-schedule-ota/releases/download/v2.4.7/sztu-schedule-latest.apk",
   "force": false,
-  "sizeBytes": 5638664,
-  "sha256": "de0f7e5d33aa54a45d565325d63369c0af155c554302becb709ba2b2f1cfd587",
+  "sizeBytes": 5380699,
+  "sha256": "de0ae49dd43853f1b24f34dea4db928f97cf4c50375722885451c25b92a01bed",
   "assetName": "sztu-schedule-latest.apk",
-  "changelog": "修复课表登录失效后的同步超时。首页显示最近一次出勤，查询按钮始终可用，全部记录支持每页 10 条及滚动。"
+  "changelog": "首页新增成绩查询和考试安排。查询结果长期加密保存在本机，可手动刷新。优化今日课表、选周、深色模式和详情动画，修复教务登录页空白和考试详情闪烁。移除对分易及其监听服务。"
 }
